@@ -1,6 +1,6 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { INVITE, IS_OPEN, REPO, SITE, content, documents, type Block, type Cue, type Lang } from "./content.ts";
+import { INVITE, IS_OPEN, REPO, SITE, content, documents, type Block, type Lang } from "./content.ts";
 import { covers } from "./covers.ts";
 
 const root = import.meta.dirname;
@@ -13,9 +13,8 @@ const logo = `<img class="logo" src="/img/logo.svg" width="433" height="108" alt
 function page(lang: Lang, route: string, title: string, description: string, body: string, isHome = false): string {
   const t = content[lang];
   const other: Lang = lang === "ja" ? "en" : "ja";
-  const cues = Object.entries(t.cues) as [Cue, string][];
   const anchor = (id: string) => (isHome ? `#${id}` : `${home(lang)}#${id}`);
-  const sections = cues.filter(([id]) => id !== "top").map(([id, label]) => `<a href="${anchor(id)}">${label}</a>`).join("");
+  const sections = Object.entries(t.nav).map(([id, label]) => `<a href="${anchor(id)}">${label}</a>`).join("");
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -59,12 +58,9 @@ ${body}
 <nav><h2>${t.footer.bot}</h2>${IS_OPEN ? `<a href="${INVITE}">${t.add}</a>` : ""}<a href="${REPO}">${t.footer.source}</a><a href="${REPO}/issues">${t.footer.report}</a></nav>
 <nav><h2>${t.footer.rules}</h2><a href="${home(lang)}terms/">${t.footer.terms}</a><a href="${home(lang)}privacy/">${t.footer.privacy}</a></nav>
 <p class="credit">${t.footer.credit}<br>© 2026 Aki</p>
+<a class="up" href="#top">${t.footer.top}</a>
 </div>
 </footer>
-<nav class="player" aria-label="${t.player}" hidden>
-<div class="track"><span class="played"></span>${isHome ? cues.map(([id, label]) => `<a href="#${id}" data-cue="${id}"><b>${label}</b></a>`).join("") : `<a href="#top" data-cue="top"><b>${t.footer.top}</b></a>`}<img src="/img/icon-96.png" width="44" height="44" alt=""></div>
-</nav>
-<script src="/player.js" defer></script>
 ${isHome ? '<script src="/demo.js" defer></script>\n' : ""}</body>
 </html>
 `;

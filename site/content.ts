@@ -13,9 +13,6 @@ export const IS_OPEN = false;
 const link = (href: string, text: string) => `<a href="${href}">${text}</a>`;
 const issues = `${REPO}/issues`;
 
-/** The places that the player at the bottom of the page can jump to. */
-export type Cue = "top" | "try" | "features" | "commands" | "faq";
-
 const ja = {
   title: "HotCue｜Discord で音楽を流す bot",
   description: "曲名を入れて選ぶと、Discord のボイスチャンネルで音楽が流れます。操作はボタンでできます。無料の Discord bot です。",
@@ -25,8 +22,7 @@ const ja = {
   free: "無料で使えます",
   soon: "準備中",
   soonNote: "公開まで、もう少しお待ちください",
-  cues: { top: "はじめ", try: "試す", features: "できること", commands: "コマンド", faq: "質問" } as Record<Cue, string>,
-  player: "ページの再生バー",
+  nav: { try: "試す", features: "できること", commands: "コマンド", faq: "質問" },
   try: {
     title: "ここで試せます",
     lead: "Discord に出るパネルと同じように動きます。音は出ません。曲名は見本です。",
@@ -100,8 +96,7 @@ const en: typeof ja = {
   free: "Free to use",
   soon: "Coming soon",
   soonNote: "HotCue is not open to everyone yet",
-  cues: { top: "Start", try: "Try it", features: "Features", commands: "Commands", faq: "Questions" },
-  player: "Page player",
+  nav: { try: "Try it", features: "Features", commands: "Commands", faq: "Questions" },
   try: {
     title: "Try it here",
     lead: "This works like the panel in Discord. There is no sound, and the tracks are made up.",
