@@ -14,10 +14,10 @@ const link = (href: string, text: string) => `<a href="${href}">${text}</a>`;
 const issues = `${REPO}/issues`;
 
 const ja = {
-  title: "HotCue｜YouTube の曲を流せる Discord bot",
-  description: "YouTube のリンクを貼るか曲名を入れるだけで、Discord のボイスチャンネルに音楽が流れます。無料の Discord bot です。",
-  h1: "YouTube の<br>リンクを、<br>貼るだけ。",
-  lead: "Discord のボイスチャンネルで、その曲が流れます。リンクがなくても、曲名で探せます。",
+  title: "HotCue｜Discord で音楽を流す bot",
+  description: "曲名を入れて選ぶと、Discord のボイスチャンネルで音楽が流れます。操作はボタンでできます。無料の Discord bot です。",
+  h1: "ボイスチャンネルに、<br>好きな曲を。",
+  lead: "YouTube のリンクを貼るか、曲名を入れるだけ。あとの操作は、Discord に出るボタンでできます。",
   panelAlt: "Discord に出る HotCue のパネル。流れている曲、次の曲、操作のボタンが並んでいます",
   add: "Discord に追加",
   free: "無料で使えます",
@@ -82,10 +82,10 @@ const ja = {
 };
 
 const en: typeof ja = {
-  title: "HotCue – Play YouTube tracks in Discord",
-  description: "Paste a YouTube link or enter a title, and it plays in your Discord voice channel. A free Discord bot.",
-  h1: "Just paste a YouTube link",
-  lead: "The track plays in your Discord voice channel. No link? Search by title instead.",
+  title: "HotCue – Music for your Discord voice channels",
+  description: "Enter a title, pick a track, and it plays in your Discord voice channel. Control it with buttons. A free Discord bot.",
+  h1: "Play music in your voice channel",
+  lead: "Paste a YouTube link or type a title. After that, everything is a button in Discord.",
   panelAlt: "HotCue's panel in Discord, with the current track, the next tracks and buttons",
   add: "Add to Discord",
   free: "Free to use",

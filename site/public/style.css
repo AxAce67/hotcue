@@ -38,8 +38,9 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 /* Steps of 80px keep the drawn bar and the picture on the same whole pixels. */
 .code{font-size:20px;font-weight:800;margin:0 0 6px!important}
 
-.hero.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,500px);align-items:center;gap:32px;padding:20px var(--side) clamp(64px,7vw,104px)}
+.hero.split{display:grid;grid-template-columns:minmax(0,1fr) min(42%,500px);align-items:center;gap:32px;padding:20px var(--side) clamp(64px,7vw,104px)}
 .hero.split .words{padding:0}
+@media(min-width:861px){.hero.split .words{container-type:inline-size}.hero.split h1{font-size:min(9.7cqi,72px)}}
 .panel{justify-self:end;width:min(100%,500px)}
 
 .ways{background:#000;color:#fff}
