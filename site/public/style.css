@@ -47,7 +47,7 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 .pair{margin-top:clamp(40px,5vw,64px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(44px,5vw,72px)}
 .ways h3{font-size:26px}
 .ways p{margin-top:8px;color:#e2e2e2}
-.ways code{background:var(--orange);color:#000;border-radius:7px;padding:2px 9px}
+.ways code,.more code{background:var(--orange);color:#000;border-radius:7px;padding:2px 9px}
 .ways .shot{margin-top:22px}
 .pair>div{display:flex;flex-direction:column;justify-content:space-between;gap:36px}
 .shot{width:100%;border:7px solid #000;border-radius:18px;background:#393a41}
@@ -61,7 +61,6 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 .more dt{font-size:26px;font-weight:800;line-height:1.3;color:var(--orange)}
 .more dd{margin-top:8px;font-size:19px;line-height:1.7}
 
-.commands{background:var(--grey)}
 .groups{margin-top:44px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px clamp(28px,4vw,56px)}
 .groups h3{font-size:22px}
 .groups dl{margin-top:16px;display:grid;gap:12px}
@@ -69,6 +68,7 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 .groups code{background:#000;color:#fff;border-radius:6px;padding:3px 9px;font-size:15px}
 .groups dd{line-height:1.5}
 
+.faq{background:var(--grey)}
 .answers{margin-top:clamp(36px,4.5vw,56px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px clamp(36px,6vw,88px)}
 .answers p{margin-top:8px}
 

@@ -83,8 +83,8 @@ ${way(t.ways.playlist, "list", 326, t.ways.playlistAlt)}</div>
 <dl>${t.features.items.map(([name, text]) => `<div><dt>${name}</dt><dd>${text}</dd></div>`).join("")}</dl></div></section>
 <section class="commands" id="commands"><div class="wrap"><h2>${t.commands.title}</h2><p class="lead">${t.commands.lead}</p>
 <div class="groups">${t.commands.groups.map(([name, items]) => `<div><h3>${name}</h3><dl>${items.map(([command, text]) => `<div><dt><code>${command}</code></dt><dd>${text}</dd></div>`).join("")}</dl></div>`).join("")}</div></div></section>
-<section class="wrap" id="faq"><h2>${t.faq.title}</h2>
-<div class="answers">${t.faq.items.map(([question, answer]) => `<div><h3>${question}</h3><p>${answer}</p></div>`).join("")}</div></section>
+<section class="faq" id="faq"><div class="wrap"><h2>${t.faq.title}</h2>
+<div class="answers">${t.faq.items.map(([question, answer]) => `<div><h3>${question}</h3><p>${answer}</p></div>`).join("")}</div></div></section>
 <section class="end"><div class="wrap"><div><h2>${t.end.title}</h2><p>${IS_OPEN ? t.end.text : t.soonNote}</p></div>${add}</div></section>`;
   return page(lang, "", t.title, t.description, body, true);
 }

@@ -34,19 +34,19 @@ const ja = {
     playlistAlt: "Discord の入力欄に、/playlist とプレイリストのリンクを入れたところ"
   },
   queue: {
-    title: "あとは、ボタンだけ。",
-    text: "曲が流れると、チャットにパネルが出ます。一時停止も、次の曲も、曲の追加も、ここから。コマンドを覚えなくても大丈夫です。",
-    more: "キューの順番も、その場で変えられます。次に流したい曲を選んだり、いらない曲を消したり、全部を混ぜたり。",
+    title: "順番は、<br>あとから変えられる。",
+    text: "パネルの「キュー」を押すと、次に流れる曲が並びます。先に流したい曲を選んだり、いらない曲を消したり、全部を混ぜたりできます。",
+    more: "どれもボタンでできるので、コマンドを覚えなくても大丈夫です。",
     alt: "HotCue のキューの画面。次に流れる曲と、シャッフル、履歴のボタンが並んでいます"
   },
   features: {
-    title: "ほかにも",
+    title: "ほかにできること",
     items: [
       ["お気に入り", "パネルの ❤️ で保存。1人500曲まで、どのサーバーでも使えます。"],
       ["自動再生", "キューが空になっても、似た曲が続きます。"],
       ["履歴", "最近流れた曲を、もう一度。だれが流したかは残しません。"],
       ["続きから再開", "bot が再起動しても、キューはそのまま残ります。"],
-      ["自動で退出", "だれもいなくなったら、約3分で静かに抜けます。"],
+      ["聞きたい位置へ", "<code>/seek 1:30</code> のように打つと、曲の途中へ飛べます。"],
       ["日本語と英語", "サーバーごとに、表示を切り替えられます。"]
     ]
   },
@@ -55,8 +55,8 @@ const ja = {
     lead: "ボタンでできることは、コマンドでもできます。",
     groups: [
       ["流す", [["/play", "曲名か URL で流す"], ["/playnext", "今の曲の次に流す"], ["/playlist", "プレイリストをまとめて追加"], ["/favorites", "お気に入りから流す"], ["/history", "最近流れた曲"]]],
-      ["操作する", [["/pause", "一時停止と再開"], ["/skip", "次の曲へ"], ["/previous", "前の曲へ"], ["/seek", "好きな位置へ移動"], ["/queue", "キューを見る、変える"], ["/shuffle", "順番を混ぜる"], ["/stop", "止めてキューを空にする"]]],
-      ["設定する", [["/settings", "音量、リピート、自動再生、言語"], ["/like", "今の曲を保存する"], ["/leave", "ボイスチャンネルから退出"], ["/help", "使い方を見る"]]]
+      ["操作する", [["/pause", "一時停止と再開"], ["/skip", "次の曲へ"], ["/previous", "前の曲へ"], ["/seek", "好きな位置へ移動"], ["/stop", "止めてキューを空にする"], ["/leave", "ボイスチャンネルから退出"]]],
+      ["キューと設定", [["/queue", "キューを見る、変える"], ["/shuffle", "順番を混ぜる"], ["/like", "今の曲を保存する"], ["/settings", "音量、リピート、自動再生、言語"], ["/help", "使い方を見る"]]]
     ] as [string, [string, string][]][]
   },
   faq: {
@@ -102,19 +102,19 @@ const en: typeof ja = {
     playlistAlt: "The message box in Discord with /playlist and the link of a playlist"
   },
   queue: {
-    title: "The rest is just buttons",
-    text: "Once a track plays, a panel appears in the chat. Pause, skip and add tracks from there. There are no commands to remember.",
-    more: "The queue is yours to change as well: play a track next, remove it, or shuffle everything.",
+    title: "Change the order anytime",
+    text: "Press Queue on the panel to see what comes next. Play a track sooner, remove it, or shuffle everything.",
+    more: "It all works with buttons, so there are no commands to remember.",
     alt: "The queue in HotCue, with the next tracks and buttons for shuffle and history"
   },
   features: {
-    title: "And also",
+    title: "More it can do",
     items: [
       ["Favorites", "Save tracks with ❤️. Up to 500 per person, on every server."],
       ["Autoplay", "Similar tracks follow when the queue runs out."],
       ["History", "Play recent tracks again. Who asked for them is not kept."],
       ["Picks up again", "The queue survives a restart of the bot."],
-      ["Leaves by itself", "Once everyone has gone, it leaves after about 3 minutes."],
+      ["Jump to a position", "Type <code>/seek 1:30</code> to move within the track."],
       ["Two languages", "Each server can choose English or Japanese."]
     ]
   },
@@ -123,8 +123,8 @@ const en: typeof ja = {
     lead: "Everything that the buttons do also works as a command.",
     groups: [
       ["Play", [["/play", "Play a title or URL"], ["/playnext", "Play it after this track"], ["/playlist", "Add a whole playlist"], ["/favorites", "Play from your favorites"], ["/history", "Recent tracks"]]],
-      ["Control", [["/pause", "Pause and resume"], ["/skip", "Next track"], ["/previous", "Previous track"], ["/seek", "Jump to a position"], ["/queue", "See and change the queue"], ["/shuffle", "Mix the order"], ["/stop", "Stop and empty the queue"]]],
-      ["Set up", [["/settings", "Volume, repeat, autoplay, language"], ["/like", "Save the current track"], ["/leave", "Leave the voice channel"], ["/help", "How to use HotCue"]]]
+      ["Control", [["/pause", "Pause and resume"], ["/skip", "Next track"], ["/previous", "Previous track"], ["/seek", "Jump to a position"], ["/stop", "Stop and empty the queue"], ["/leave", "Leave the voice channel"]]],
+      ["Queue and settings", [["/queue", "See and change the queue"], ["/shuffle", "Mix the order"], ["/like", "Save the current track"], ["/settings", "Volume, repeat, autoplay, language"], ["/help", "How to use HotCue"]]]
     ]
   },
   faq: {
