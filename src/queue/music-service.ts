@@ -6,7 +6,7 @@ import type { HistoryRepository } from "../storage/history-repository.js";
 import type { QueueRepository } from "../storage/queue-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { StatsRepository } from "../storage/stats-repository.js";
-import type { GuildQueueState, QueueTrack, RepeatMode, ResolvedTrack } from "../types/music.js";
+import { UNNAMED_REQUESTER, type GuildQueueState, type QueueTrack, type RepeatMode, type ResolvedTrack } from "../types/music.js";
 import { KeyedLock } from "../utils/keyed-lock.js";
 import { Autoplay } from "./autoplay.js";
 import { PlaylistLoads, type PlaylistLoad } from "./playlist-loads.js";
@@ -90,6 +90,28 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
 
   listGuildIds(): string[] {
     return this.queues.listGuildIds();
+  }
+
+  /** Keeps the tracks that somebody asked for, but not who it was. Returns the servers where this changed something. */
+  async forgetRequester(userId: string): Promise<string[]> {
+    const forget = (track: QueueTrack) => (track.requestedBy === userId ? { ...track, requestedBy: UNNAMED_REQUESTER } : track);
+    for (const [guildId, played] of this.history) {
+      this.history.set(guildId, played.map(forget));
+    }
+    const changed = this.queues.listGuildIdsWithRequester(userId);
+    await Promise.all(
+      changed.map((guildId) =>
+        this.lock.run(guildId, async () => {
+          const state = this.getQueue(guildId);
+          this.queues.save({
+            ...state,
+            currentTrack: state.currentTrack && forget(state.currentTrack),
+            upcomingTracks: state.upcomingTracks.map(forget)
+          });
+        })
+      )
+    );
+    return changed;
   }
 
   /** Only people in the bot's voice channel may control it. */

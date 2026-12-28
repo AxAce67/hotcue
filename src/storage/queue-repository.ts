@@ -95,6 +95,13 @@ export class QueueRepository {
     return this.db.prepare(`SELECT guild_id FROM guild_queue_state`).all().map((row) => String(row.guild_id));
   }
 
+  listGuildIdsWithRequester(userId: string): string[] {
+    return this.db
+      .prepare(`SELECT DISTINCT guild_id FROM guild_queue_tracks WHERE requested_by = ?`)
+      .all(userId)
+      .map((row) => String(row.guild_id));
+  }
+
   private writeTrack(guildId: string, position: number, isCurrent: boolean, track: QueueTrack): void {
     this.insertTrack.run(
       guildId,

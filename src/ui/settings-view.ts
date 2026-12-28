@@ -7,16 +7,18 @@ import {
   TextDisplayBuilder,
   type ButtonBuilder
 } from "discord.js";
+import type pino from "pino";
 import type { CommandContext } from "../commands/context.js";
 import { MusicBotError } from "../errors.js";
 import { getMessages } from "../i18n/messages.js";
 import type { MusicService } from "../queue/music-service.js";
+import type { FavoritesRepository } from "../storage/favorites-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { RepeatMode } from "../types/music.js";
 import { makeButton } from "./buttons.js";
-import { COLORS } from "./cards.js";
+import { COLORS, textCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
-import { toMessage, type ComponentInteraction } from "./reply.js";
+import { deleteReplyLater, replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 
 const VOLUME_STEP = 10;
 const REPEAT_MODES: RepeatMode[] = ["off", "track", "queue"];
@@ -26,7 +28,9 @@ export class SettingsView {
   constructor(
     private readonly music: MusicService,
     private readonly panel: ControlPanelService,
-    private readonly settings: SettingsRepository
+    private readonly settings: SettingsRepository,
+    private readonly favorites: FavoritesRepository,
+    private readonly logger: pino.Logger
   ) {}
 
   async show(context: CommandContext): Promise<void> {
@@ -48,6 +52,14 @@ export class SettingsView {
       await interaction.deleteReply();
       return true;
     }
+    if (action === "data") {
+      await replyPrivately(interaction, this.renderErase(guildId, interaction.user.id));
+      return true;
+    }
+    if (action === "erase") {
+      await this.erase(interaction, guildId);
+      return true;
+    }
     if (action !== "language") {
       this.music.requireVoiceAccess(guildId, interaction.member.voice.channelId);
     }
@@ -67,6 +79,28 @@ export class SettingsView {
     await interaction.editReply(toMessage(this.render(guildId)));
     await this.panel.refresh(guildId);
     return true;
+  }
+
+  /** The message is private, so whoever presses the button is the person whose data goes. */
+  private async erase(interaction: ComponentInteraction, guildId: string): Promise<void> {
+    await interaction.deferUpdate();
+    this.favorites.clear(interaction.user.id);
+    const changed = await this.music.forgetRequester(interaction.user.id);
+    const text = getMessages(this.settings.getLanguage(guildId));
+    deleteReplyLater(interaction, await interaction.editReply(toMessage(textCard(text.dataErased))));
+    for (const id of changed) {
+      this.panel.refresh(id).catch((error) => this.logger.warn({ err: error, guildId: id }, "Failed to refresh the panel"));
+    }
+  }
+
+  private renderErase(guildId: string, userId: string): ContainerBuilder {
+    const text = getMessages(this.settings.getLanguage(guildId));
+    return textCard(`## ${text.dataTitle}\n${text.dataConfirm(this.favorites.count(userId))}`, COLORS.danger).addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        makeButton(`settings:erase:${guildId}`, { label: text.dataEraseNow, style: ButtonStyle.Danger }),
+        makeButton(`settings:close:${guildId}`, { label: text.dataKeep })
+      )
+    );
   }
 
   private render(guildId: string): ContainerBuilder {
@@ -111,6 +145,11 @@ export class SettingsView {
         new SectionBuilder()
           .addTextDisplayComponents(describe(`**${text.settingsLanguage}**\n${text.languageName}`))
           .setButtonAccessory(makeButton(id("language"), { label: text.otherLanguage }))
+      )
+      .addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(describe(`**${text.dataTitle}**\n${text.dataHint}`))
+          .setButtonAccessory(makeButton(id("data"), { label: text.dataErase }))
       )
       .addActionRowComponents(
         new ActionRowBuilder<ButtonBuilder>().addComponents(makeButton(id("close"), { label: text.close }))

@@ -80,7 +80,7 @@ async function main(): Promise<void> {
   const searchPicker = new SearchPicker(music, panel, settings);
   const favoritesViewer = new TrackListViewer(music, panel, settings, favoritesList(favorites));
   const historyViewer = new TrackListViewer(music, panel, settings, historyList(history, favorites));
-  const settingsView = new SettingsView(music, panel, settings);
+  const settingsView = new SettingsView(music, panel, settings, favorites, logger);
   const suggestions = new Suggestions(lavalink, favorites);
   const commands = new CommandHandler(
     music,

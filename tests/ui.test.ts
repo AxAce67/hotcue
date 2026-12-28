@@ -266,9 +266,9 @@ describe("queue and search messages", () => {
   });
 
   it("changes the settings of the server", async () => {
-    const { add, service, settings } = createHarness();
+    const { add, favorites, service, settings } = createHarness();
     await add("a");
-    const view = new SettingsView(service, noPanel, settings);
+    const view = new SettingsView(service, noPanel, settings, favorites, silent);
     const press = (action: string, values?: string[]) =>
       view.handle(asInteraction({ ...createInteraction(`settings:${action}:guild-1`, values), guildId: "guild-1" } as never));
     await press("quieter");
@@ -279,6 +279,33 @@ describe("queue and search messages", () => {
     expect(service.getQueue("guild-1").repeatMode).toBe("queue");
     expect(settings.hasAutoplay("guild-1")).toBe(true);
     expect(settings.getLanguage("guild-1")).toBe("en");
+  });
+
+  it("deletes the data of the person who confirms, and nobody else's", async () => {
+    const { add, database, favorites, service, settings, titles } = createHarness();
+    await add("a");
+    await add("b");
+    const requester = service.getQueue("guild-1").currentTrack!.requestedBy;
+    favorites.add(requester, makeTrack("a"));
+    favorites.add("someone-else", makeTrack("a"));
+    const view = new SettingsView(service, noPanel, settings, favorites, silent);
+    const press = async (action: string) => {
+      const interaction = createInteraction(`settings:${action}:guild-1`, undefined, requester);
+      // Deleting works without being in a voice channel.
+      await view.handle(asInteraction({ ...interaction, guildId: "guild-1", member: { voice: { channelId: null } } } as never));
+      return interaction;
+    };
+
+    const asked = await press("data");
+    expect(JSON.stringify(asked.reply.mock.calls)).toContain("お気に入り 1曲");
+    expect(favorites.count(requester)).toBe(1);
+
+    await press("erase");
+    expect(favorites.count(requester)).toBe(0);
+    expect(favorites.count("someone-else")).toBe(1);
+    expect(titles()).toEqual(["a", "b"]);
+    expect(database.prepare("SELECT COUNT(*) AS count FROM guild_queue_tracks WHERE requested_by = ?").get(requester)?.count).toBe(0);
+    expect(describePanel(service.getQueue("guild-1")).text).not.toContain("<@");
   });
 
   it("plays the picked search result", async () => {

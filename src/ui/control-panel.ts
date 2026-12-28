@@ -1,7 +1,7 @@
 import { ActionRowBuilder, ButtonStyle, ContainerBuilder, type ButtonBuilder } from "discord.js";
 import type { CommandName } from "../commands/definitions.js";
 import { getMessages, type Messages } from "../i18n/messages.js";
-import type { GuildQueueState, LanguageCode, QueueTrack } from "../types/music.js";
+import { UNNAMED_REQUESTER, type GuildQueueState, type LanguageCode, type QueueTrack } from "../types/music.js";
 import { formatDuration, trackLink, trackTitle, truncate } from "../utils/format.js";
 import { addTrackButton } from "./add-track.js";
 import { makeButton, type ButtonOptions } from "./buttons.js";
@@ -68,7 +68,9 @@ function addPlayingTrack(card: ContainerBuilder, view: PanelView, track: QueueTr
   if (track.author) {
     heading.push(track.author);
   }
-  heading.push(`-# ${track.requestedBy ? text.panelRequestedBy(`<@${track.requestedBy}>`) : text.panelAutoplayed}`);
+  if (track.requestedBy !== UNNAMED_REQUESTER) {
+    heading.push(`-# ${track.requestedBy ? text.panelRequestedBy(`<@${track.requestedBy}>`) : text.panelAutoplayed}`);
+  }
   addTrackSection(card, heading.join("\n"), track.artworkUrl);
 
   const mode = text.panelRepeat[state.repeatMode] || (autoplay ? text.panelAutoplay : "");

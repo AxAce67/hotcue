@@ -23,8 +23,7 @@ export class FavoritesRepository {
 
   /** Returns false when the list is full. */
   add(userId: string, track: ResolvedTrack): boolean {
-    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM favorites WHERE user_id = ?`).get(userId);
-    if (Number(row?.count) >= MAX_FAVORITES) {
+    if (this.count(userId) >= MAX_FAVORITES) {
       return false;
     }
     this.db
@@ -43,6 +42,14 @@ export class FavoritesRepository {
         Date.now()
       );
     return true;
+  }
+
+  count(userId: string): number {
+    return Number(this.db.prepare(`SELECT COUNT(*) AS count FROM favorites WHERE user_id = ?`).get(userId)?.count);
+  }
+
+  clear(userId: string): void {
+    this.db.prepare(`DELETE FROM favorites WHERE user_id = ?`).run(userId);
   }
 
   remove(userId: string, url: string): void {

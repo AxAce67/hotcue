@@ -84,6 +84,14 @@ const ja = {
   settingsAutoplay: "自動再生",
   settingsAutoplayHint: "キューが空になったら、似た曲を続けて流します",
   settingsLanguage: "表示言語",
+  dataTitle: "あなたのデータ",
+  dataHint: "HotCue が保存している、あなたの情報を消せます",
+  dataErase: "消す…",
+  dataConfirm: (count: number) =>
+    `お気に入り ${count}曲と、キューの曲に付いたあなたの ID を、すべてのサーバーの分まとめて消します。元には戻せません。キューの曲は残ります`,
+  dataEraseNow: "すべて消す",
+  dataKeep: "やめる",
+  dataErased: "あなたのデータを消しました",
   autoplaySet: { on: "自動再生をオンにしました。キューが空になったら、似た曲が続きます", off: "自動再生をオフにしました" },
 
   welcomeTitle: "HotCue を追加しました",
@@ -232,6 +240,14 @@ const en: Messages = {
   settingsAutoplay: "Autoplay",
   settingsAutoplayHint: "Similar tracks follow when the queue runs out",
   settingsLanguage: "Display language",
+  dataTitle: "Your data",
+  dataHint: "Delete what HotCue has stored about you",
+  dataErase: "Delete…",
+  dataConfirm: (count) =>
+    `This deletes your favorites (${count}) and your ID on tracks in the queue, for every server. It cannot be undone. The tracks stay in the queue`,
+  dataEraseNow: "Delete everything",
+  dataKeep: "Cancel",
+  dataErased: "Your data has been deleted",
   autoplaySet: { on: "Autoplay is on. Similar tracks follow when the queue runs out", off: "Autoplay is off" },
 
   welcomeTitle: "HotCue is ready",

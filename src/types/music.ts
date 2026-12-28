@@ -14,7 +14,11 @@ export interface ResolvedTrack {
   playbackIdentifier?: string;
 }
 
+/** Stands in for people who had their data deleted. */
+export const UNNAMED_REQUESTER = "unnamed";
+
 export interface QueueTrack extends ResolvedTrack {
+  /** A user id, or empty for tracks from autoplay. */
   requestedBy: string;
 }
 

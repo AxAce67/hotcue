@@ -292,7 +292,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
             ["サーバーの設定", "サーバーの ID、言語、音量、自動再生", "変更するまで。bot を外しても残ります"],
             ["キュー", "曲名、URL、曲を頼んだ人のユーザー ID、チャンネルとパネルの ID、再生の状態", "曲は、流れ終わるか止めるまで。チャンネルとパネルの ID は、退出させるまで"],
             ["履歴", "サーバーの ID、曲名、URL、流れた日時。だれが頼んだかは含みません", "30日、最大100曲。bot を外すと消えます"],
-            ["お気に入り", "あなたのユーザー ID、曲名、URL、入れた日時", "あなたが外すまで。最大500曲"],
+            ["お気に入り", "あなたのユーザー ID、曲名、URL、入れた日時", "あなたが外すか、まとめて消すまで。最大500曲"],
             ["利用の合計", "再生した回数と、流れたことのある動画の ID。人やサーバーとは結び付けません", "期限なし"],
             ["動作の記録", "サーバーとボイスチャンネルの ID、曲名、エラーの内容", "一定の量を超えると、古いものから消えます"]
           ] }
@@ -313,7 +313,8 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
         ]],
         ["情報を消す方法", [
           [
-            "お気に入り：一覧から曲を選んで「外す」を押すと、すぐに消えます。",
+            "自分のデータをまとめて：<code>/settings</code> の「あなたのデータ」で「消す」を押すと、お気に入りと、キューの曲に付いたユーザー ID が、すべてのサーバーの分まとめて消えます。",
+            "お気に入りを1曲ずつ：一覧から曲を選んで「外す」を押すと、すぐに消えます。",
             "キュー：停止ボタンを押すと、曲が消えます。<code>/leave</code> で退出させると、すべて消えます。",
             "履歴：HotCue をサーバーから外すと消えます。",
             "そのほか：下の連絡先から知らせてください。"
@@ -341,7 +342,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
             ["Server settings", "Server ID, language, volume, autoplay", "Until changed. They remain after the bot is removed"],
             ["Queue", "Titles, URLs, the user ID of whoever asked for each track, channel and panel IDs, playback state", "Tracks: until they have played or are stopped. Channel and panel IDs: until the bot is told to leave"],
             ["History", "Server ID, titles, URLs and times. It does not include who asked", "30 days, up to 100 tracks. Deleted when the bot is removed"],
-            ["Favorites", "Your user ID, titles, URLs and the time you saved them", "Until you remove them. Up to 500 tracks"],
+            ["Favorites", "Your user ID, titles, URLs and the time you saved them", "Until you remove or delete them. Up to 500 tracks"],
             ["Totals", "Number of plays and the IDs of videos that have been played, not linked to people or servers", "No limit"],
             ["Logs", "Server and voice channel IDs, titles, errors", "Oldest entries are deleted once a size limit is reached"]
           ] }
@@ -360,7 +361,8 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
         ]],
         ["How to delete it", [
           [
-            "Favorites: choose a track in the list and press Remove. It is deleted at once.",
+            "All your data: open <code>/settings</code> and press Delete under Your data. This deletes your favorites, and your user ID on tracks in the queue, for every server.",
+            "Single favorites: choose a track in the list and press Remove. It is deleted at once.",
             "Queue: the stop button deletes the tracks, and <code>/leave</code> deletes everything.",
             "History: remove HotCue from the server.",
             "Anything else: get in touch as described below."
