@@ -7,6 +7,9 @@ export const REPO = "https://github.com/AxAce67/hotcue";
 const PERMISSIONS = "3230720";
 export const INVITE = `https://discord.com/oauth2/authorize?client_id=1479714689926692864&scope=bot+applications.commands&permissions=${PERMISSIONS}`;
 
+/** While this is false, the website shows "coming soon" in place of the invite links. */
+export const IS_OPEN = false;
+
 const link = (href: string, text: string) => `<a href="${href}">${text}</a>`;
 const issues = `${REPO}/issues`;
 
@@ -20,6 +23,8 @@ const ja = {
   lead: "曲名を入れて選ぶと、Discord のボイスチャンネルで流れます。一時停止も曲の追加も、チャットに出るパネルのボタンでできます。",
   add: "Discord に追加",
   free: "無料で使えます",
+  soon: "準備中",
+  soonNote: "公開まで、もう少しお待ちください",
   cues: { top: "はじめ", try: "試す", features: "できること", commands: "コマンド", faq: "質問" } as Record<Cue, string>,
   player: "ページの再生バー",
   try: {
@@ -93,6 +98,8 @@ const en: typeof ja = {
   lead: "Enter a title, pick a track, and it plays in your Discord voice channel. Pause, skip or add more with the buttons on the panel in your chat.",
   add: "Add to Discord",
   free: "Free to use",
+  soon: "Coming soon",
+  soonNote: "HotCue is not open to everyone yet",
   cues: { top: "Start", try: "Try it", features: "Features", commands: "Commands", faq: "Questions" },
   player: "Page player",
   try: {

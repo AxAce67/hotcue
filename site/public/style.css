@@ -24,7 +24,8 @@ section[id]{scroll-margin-top:0}
 .head nav a:hover,.lang:hover{text-decoration:underline;text-decoration-thickness:3px;text-decoration-color:var(--orange)}
 
 .add{display:inline-block;background:var(--orange);color:#000;border:4px solid #000;border-radius:14px;font-size:19px;font-weight:800;line-height:1.2;text-decoration:none;padding:15px 28px}
-.add:hover{background:#000;color:#fff}
+.add.soon,.end .add.soon{background:#fff}
+.add:not(.soon):hover{background:#000;color:#fff}
 
 /* The duck sits on the bar where the music is. */
 .hero{position:relative;padding:clamp(28px,4.5vw,64px) 0 clamp(56px,6vw,88px);overflow:clip}
@@ -33,7 +34,7 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 :lang(en) h1{max-width:10em;line-height:1.04}
 .hero .words p{margin-top:26px;max-width:29em}
 .hero .words .actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;margin-top:32px}
-.actions span{font-weight:700}
+.actions span:not(.add){font-weight:700}
 /* Steps of 80px keep the drawn bar and the picture on the same whole pixels. */
 .stage{--size:round(nearest,clamp(240px,33vw,480px),80px);margin-top:clamp(-250px,-16vw,-70px);padding-right:calc(var(--side) - 1vw);background:linear-gradient(#000 0 0) 0 calc(var(--size)*.875)/100% calc(var(--size)*.075) no-repeat;position:relative}
 .stage:before,.stage:after{content:"";position:absolute;top:calc(var(--size)*.8875);height:calc(var(--size)*.05);background:#fff;inset-inline:0 30%}
@@ -103,7 +104,7 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 .end{background:var(--orange)}
 .end .wrap{padding-block:clamp(48px,6vw,80px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:28px}
 .end p{margin-top:10px}
-.end .add{background:#fff}.end .add:hover{background:#000}
+.end .add{background:#fff}.end .add:not(.soon):hover{background:#000}
 
 footer{background:#000;color:#fff}
 footer .wrap{padding-block:64px 128px;display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:44px 36px}

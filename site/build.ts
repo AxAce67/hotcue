@@ -1,6 +1,6 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { INVITE, REPO, SITE, content, documents, type Block, type Cue, type Lang } from "./content.ts";
+import { INVITE, IS_OPEN, REPO, SITE, content, documents, type Block, type Cue, type Lang } from "./content.ts";
 import { covers } from "./covers.ts";
 
 const root = import.meta.dirname;
@@ -56,7 +56,7 @@ ${body}
 <div class="wrap">
 <div><a href="${home(lang)}">${logo}</a><p>${t.footer.about}</p></div>
 <nav><h2>${t.footer.page}</h2><a href="${home(lang)}">${t.footer.home}</a>${sections}</nav>
-<nav><h2>${t.footer.bot}</h2><a href="${INVITE}">${t.add}</a><a href="${REPO}">${t.footer.source}</a><a href="${REPO}/issues">${t.footer.report}</a></nav>
+<nav><h2>${t.footer.bot}</h2>${IS_OPEN ? `<a href="${INVITE}">${t.add}</a>` : ""}<a href="${REPO}">${t.footer.source}</a><a href="${REPO}/issues">${t.footer.report}</a></nav>
 <nav><h2>${t.footer.rules}</h2><a href="${home(lang)}terms/">${t.footer.terms}</a><a href="${home(lang)}privacy/">${t.footer.privacy}</a></nav>
 <p class="credit">${t.footer.credit}<br>© 2026 Aki</p>
 </div>
@@ -72,9 +72,9 @@ ${isHome ? '<script src="/demo.js" defer></script>\n' : ""}</body>
 
 function landing(lang: Lang): string {
   const t = content[lang];
-  const add = `<a class="add" href="${INVITE}">${t.add}</a>`;
+  const add = IS_OPEN ? `<a class="add" href="${INVITE}">${t.add}</a>` : `<span class="add soon">${t.soon}</span>`;
   const body = `<section class="hero">
-<div class="words"><h1>${t.h1}</h1><p>${t.lead}</p><p class="actions">${add}<span>${t.free}</span></p></div>
+<div class="words"><h1>${t.h1}</h1><p>${t.lead}</p><p class="actions">${add}<span>${IS_OPEN ? t.free : t.soonNote}</span></p></div>
 ${stage}
 </section>
 <section class="try" id="try"><div class="wrap">
@@ -89,7 +89,7 @@ ${stage}
 <div class="groups">${t.commands.groups.map(([name, items]) => `<div><h3>${name}</h3><dl>${items.map(([command, text]) => `<div><dt><code>${command}</code></dt><dd>${text}</dd></div>`).join("")}</dl></div>`).join("")}</div></div></section>
 <section class="wrap" id="faq"><h2>${t.faq.title}</h2>
 <div class="answers">${t.faq.items.map(([question, answer]) => `<div><h3>${question}</h3><p>${answer}</p></div>`).join("")}</div></section>
-<section class="end"><div class="wrap"><div><h2>${t.end.title}</h2><p>${t.end.text}</p></div>${add}</div></section>`;
+<section class="end"><div class="wrap"><div><h2>${t.end.title}</h2><p>${IS_OPEN ? t.end.text : t.soonNote}</p></div>${add}</div></section>`;
   return page(lang, "", t.title, t.description, body, true);
 }
 
