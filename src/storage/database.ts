@@ -1,20 +1,15 @@
-import { mkdir } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
-import sqlite3 from "sqlite3";
-import { open, type Database } from "sqlite";
+import { DatabaseSync } from "node:sqlite";
 
-export type SqliteDatabase = Database<sqlite3.Database, sqlite3.Statement>;
+export function createDatabase(databaseUrl: string): DatabaseSync {
+  const filename = databaseUrl === ":memory:" ? databaseUrl : path.resolve(databaseUrl);
+  if (filename !== ":memory:") {
+    mkdirSync(path.dirname(filename), { recursive: true });
+  }
 
-export async function createDatabase(databaseUrl: string): Promise<SqliteDatabase> {
-  const resolvedPath = path.resolve(databaseUrl);
-  await mkdir(path.dirname(resolvedPath), { recursive: true });
-
-  const db = await open({
-    filename: resolvedPath,
-    driver: sqlite3.Database
-  });
-
-  await db.exec(`
+  const db = new DatabaseSync(filename);
+  db.exec(`
     PRAGMA journal_mode = WAL;
 
     CREATE TABLE IF NOT EXISTS guild_settings (
@@ -60,28 +55,35 @@ export async function createDatabase(databaseUrl: string): Promise<SqliteDatabas
       track_id TEXT PRIMARY KEY,
       first_played_at INTEGER NOT NULL
     );
+
+    INSERT OR IGNORE INTO bot_stats (id, total_play_count) VALUES (1, 0);
   `);
 
-  await ensureColumn(db, "guild_queue_state", "is_paused", "INTEGER NOT NULL DEFAULT 0");
-  await ensureColumn(db, "guild_queue_state", "repeat_mode", "TEXT NOT NULL DEFAULT 'off'");
-  await ensureColumn(db, "guild_settings", "language", "TEXT NOT NULL DEFAULT 'ja'");
-  await ensureColumn(db, "guild_queue_tracks", "artwork_url", "TEXT");
-  await ensureColumn(db, "guild_queue_tracks", "playback_identifier", "TEXT");
-  await db.run(`INSERT OR IGNORE INTO bot_stats (id, total_play_count) VALUES (1, 0)`);
+  // Columns that databases from older versions may lack.
+  addColumn(db, "guild_queue_state", "is_paused", "INTEGER NOT NULL DEFAULT 0");
+  addColumn(db, "guild_queue_state", "repeat_mode", "TEXT NOT NULL DEFAULT 'off'");
+  addColumn(db, "guild_queue_state", "control_channel_id", "TEXT");
+  addColumn(db, "guild_settings", "language", "TEXT NOT NULL DEFAULT 'ja'");
+  addColumn(db, "guild_queue_tracks", "artwork_url", "TEXT");
+  addColumn(db, "guild_queue_tracks", "author", "TEXT");
 
   return db;
 }
 
-async function ensureColumn(
-  db: SqliteDatabase,
-  tableName: string,
-  columnName: string,
-  definition: string
-): Promise<void> {
-  const columns = await db.all<{ name: string }[]>(`PRAGMA table_info(${tableName})`);
-  const exists = columns.some((column) => column.name === columnName);
+export function transaction(db: DatabaseSync, action: () => void): void {
+  db.exec("BEGIN");
+  try {
+    action();
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
 
+function addColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const exists = db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column);
   if (!exists) {
-    await db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }

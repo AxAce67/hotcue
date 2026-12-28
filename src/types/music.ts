@@ -1,67 +1,52 @@
-export type GuildId = string;
-export type UserId = string;
-export type TextChannelId = string;
-export type VoiceChannelId = string;
-export type MessageId = string;
-export type RepeatMode = "off" | "track";
+export type RepeatMode = "off" | "track" | "queue";
 export type LanguageCode = "ja" | "en";
 
-export interface TrackRequest {
-  query: string;
-  requestedBy: UserId;
-  requestedAt: number;
-}
-
-export interface QueueTrack {
+export interface ResolvedTrack {
   trackId: string;
   title: string;
+  author?: string;
   url: string;
+  /** 0 for a live stream. */
   durationMs: number;
   artworkUrl?: string;
-  requestedBy: UserId;
-  source: "youtube";
   encodedTrack?: string;
+  /** A short-lived stream URL from the resolver. It is never written to the database. */
   playbackIdentifier?: string;
 }
 
+export interface QueueTrack extends ResolvedTrack {
+  requestedBy: string;
+}
+
+export interface ResolvedPlaylist {
+  tracks: ResolvedTrack[];
+  totalCount: number;
+  nextOffset?: number;
+}
+
 export interface GuildQueueState {
-  guildId: GuildId;
-  textChannelId: TextChannelId | null;
-  voiceChannelId: VoiceChannelId | null;
-  controlMessageId: MessageId | null;
+  guildId: string;
+  textChannelId: string | null;
+  voiceChannelId: string | null;
+  controlChannelId: string | null;
+  controlMessageId: string | null;
   currentTrack: QueueTrack | null;
   upcomingTracks: QueueTrack[];
-  isPlaying: boolean;
   isPaused: boolean;
-  isStopped: boolean;
   repeatMode: RepeatMode;
   updatedAt: number;
 }
 
-export interface GuildSettings {
-  guildId: GuildId;
-  prefix: string;
-  defaultVolume: number;
-  language: LanguageCode;
-}
-
-export interface QueueView {
-  currentTrack: QueueTrack | null;
-  upcomingTracks: QueueTrack[];
-  totalCount: number;
-}
-
-export function createEmptyQueueState(guildId: GuildId): GuildQueueState {
+export function createEmptyQueueState(guildId: string): GuildQueueState {
   return {
     guildId,
     textChannelId: null,
     voiceChannelId: null,
+    controlChannelId: null,
     controlMessageId: null,
     currentTrack: null,
     upcomingTracks: [],
-    isPlaying: false,
     isPaused: false,
-    isStopped: true,
     repeatMode: "off",
     updatedAt: Date.now()
   };

@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from errors import ResolverError
 from youtube import (
     clear_resolver_caches,
     extract_playback_source,
@@ -17,6 +18,7 @@ from youtube import (
     normalize_playlist_url,
     resolve_playlist,
     resolve_track,
+    search_tracks,
 )
 
 
@@ -74,6 +76,7 @@ class PlaylistEntryMappingTest(unittest.TestCase):
         self.assertIsNone(playback_url)
         self.assertEqual(headers, {})
 
+    @patch("youtube.accepts_streaming", new=lambda *_: True)
     @patch("youtube.register_playback_source", return_value="http://resolver/v1/stream/token-1")
     @patch("youtube.run_yt_dlp")
     def test_resolve_playlist_enriches_first_track_for_faster_start(self, run_yt_dlp, _register_playback_source) -> None:
@@ -101,6 +104,17 @@ class PlaylistEntryMappingTest(unittest.TestCase):
         self.assertEqual(tracks[0].playbackUrl, "http://resolver/v1/stream/token-1")
         self.assertEqual(run_yt_dlp.call_count, 2)
 
+    @patch("youtube.accepts_streaming", side_effect=[False, True])
+    @patch("youtube.run_yt_dlp")
+    def test_looks_again_when_youtube_refuses_the_address(self, run_yt_dlp, _accepts_streaming) -> None:
+        clear_resolver_caches()
+        run_yt_dlp.side_effect = [
+            {"id": "abc123", "title": "Track", "url": f"https://rr1.googlevideo.com/{name}"} for name in ("bad", "good")
+        ]
+        resolve_track("https://www.youtube.com/watch?v=abc123")
+        resolve_track("https://www.youtube.com/watch?v=abc123")
+        self.assertEqual(run_yt_dlp.call_count, 2)
+
     @patch("youtube.run_yt_dlp")
     def test_resolve_track_uses_short_term_cache(self, run_yt_dlp) -> None:
         run_yt_dlp.return_value = {"id": "abc123", "title": "Cached Track", "duration": 120}
@@ -126,6 +140,23 @@ class PlaylistEntryMappingTest(unittest.TestCase):
         self.assertEqual(len(tracks), 25)
         self.assertEqual(total_count, 25)
         self.assertIsNone(next_offset)
+
+
+class SafetyTest(unittest.TestCase):
+    @patch("youtube.run_yt_dlp")
+    def test_refuses_other_sites(self, run_yt_dlp) -> None:
+        for url in ("http://127.0.0.1/?list=a", "https://youtube.com.evil.example/watch?v=a"):
+            with self.assertRaises(ResolverError):
+                resolve_track(url)
+            with self.assertRaises(ResolverError):
+                resolve_playlist(url)
+        run_yt_dlp.assert_not_called()
+
+    @patch("youtube.run_yt_dlp", return_value={"_type": "playlist", "entries": [{"id": "abc", "title": "A", "duration": 5}]})
+    def test_search_returns_metadata_without_a_stream(self, _run_yt_dlp) -> None:
+        track = search_tracks("Re: song")[0]
+        self.assertEqual(track.url, "https://www.youtube.com/watch?v=abc")
+        self.assertIsNone(track.playbackUrl)
 
 
 if __name__ == "__main__":

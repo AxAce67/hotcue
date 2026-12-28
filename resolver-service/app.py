@@ -20,11 +20,15 @@ def configure_logging() -> None:
     level_name = os.getenv("RESOLVER_LOG_LEVEL", "info").upper()
     level = getattr(logging, level_name, logging.INFO)
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # It would write the full audio addresses to the log.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 configure_logging()
 
-app = FastAPI(title="Kanade Resolver Service", version="0.1.0")
+UPSTREAM_TIMEOUT_SECONDS = 10
+
+app = FastAPI(title="HotCue Resolver Service", version="0.1.0")
 
 
 @app.exception_handler(ResolverError)
@@ -37,18 +41,19 @@ async def health() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
+# yt-dlp blocks, so these are plain functions that FastAPI runs in worker threads.
 @app.post("/v1/search", response_model=TracksResponse)
-async def search(payload: SearchRequest) -> TracksResponse:
+def search(payload: SearchRequest) -> TracksResponse:
     return TracksResponse(tracks=search_tracks(payload.query, payload.limit))
 
 
 @app.post("/v1/resolve", response_model=TracksResponse)
-async def resolve(payload: ResolveRequest) -> TracksResponse:
+def resolve(payload: ResolveRequest) -> TracksResponse:
     return TracksResponse(tracks=resolve_track(str(payload.url)))
 
 
 @app.post("/v1/resolve-playlist", response_model=PlaylistTracksResponse)
-async def resolve_playlist_endpoint(payload: ResolvePlaylistRequest) -> PlaylistTracksResponse:
+def resolve_playlist_endpoint(payload: ResolvePlaylistRequest) -> PlaylistTracksResponse:
     tracks, total_count, next_offset = resolve_playlist(str(payload.url), offset=payload.offset, limit=payload.limit)
     return PlaylistTracksResponse(tracks=tracks, totalCount=total_count, nextOffset=next_offset)
 
@@ -67,22 +72,18 @@ async def stream_media(token: str, request: Request) -> Response:
 
 
 async def try_open_upstream_stream(source, request: Request) -> Response | None:
-    if not should_use_direct_proxy():
-        return None
-
+    """Passes the audio on as it is. This starts fast and lets the player seek, unlike a yt-dlp process."""
     if not source.upstream_url:
         return None
 
     headers = dict(source.headers)
-    forwarded_range = request.headers.get("range")
-    if forwarded_range:
-        headers["Range"] = forwarded_range
+    requested_range = request.headers.get("range")
+    # YouTube answers several times faster when a range is given, even if it is the whole file.
+    headers["Range"] = requested_range or "bytes=0-"
 
-    client = httpx.AsyncClient(follow_redirects=True, timeout=None)
-    request_object = client.build_request(request.method, source.upstream_url, headers=headers)
-    upstream = await client.send(request_object, stream=True)
-    if upstream.status_code >= 400:
-        await upstream.aclose()
+    client = httpx.AsyncClient(follow_redirects=True, timeout=UPSTREAM_TIMEOUT_SECONDS)
+    upstream = await open_upstream(client, request.method, source.upstream_url, headers)
+    if upstream is None:
         await client.aclose()
         return None
 
@@ -92,11 +93,15 @@ async def try_open_upstream_stream(source, request: Request) -> Response | None:
         if header.lower()
         in {"accept-ranges", "cache-control", "content-length", "content-range", "content-type", "etag", "last-modified"}
     }
+    status_code = upstream.status_code
+    if status_code == 206 and not requested_range:
+        status_code = 200
+        response_headers.pop("content-range", None)
 
     if request.method == "HEAD":
         await upstream.aclose()
         await client.aclose()
-        return Response(status_code=upstream.status_code, headers=response_headers)
+        return Response(status_code=status_code, headers=response_headers)
 
     byte_iterator = upstream.aiter_raw(chunk_size=65536)
     try:
@@ -104,7 +109,7 @@ async def try_open_upstream_stream(source, request: Request) -> Response | None:
     except StopAsyncIteration:
         await upstream.aclose()
         await client.aclose()
-        return Response(status_code=upstream.status_code, headers=response_headers)
+        return Response(status_code=status_code, headers=response_headers)
     except Exception:
         await upstream.aclose()
         await client.aclose()
@@ -112,10 +117,24 @@ async def try_open_upstream_stream(source, request: Request) -> Response | None:
 
     return StreamingResponse(
         chain_stream_chunks(first_chunk, byte_iterator),
-        status_code=upstream.status_code,
+        status_code=status_code,
         headers=response_headers,
         background=BackgroundTask(close_upstream_stream, upstream, client),
     )
+
+
+async def open_upstream(client: httpx.AsyncClient, method: str, url: str, headers: dict[str, str]) -> httpx.Response | None:
+    log = logging.getLogger("resolver.stream")
+    try:
+        response = await client.send(client.build_request(method, url, headers=headers), stream=True)
+    except httpx.HTTPError as error:
+        log.warning("Direct stream failed: %s", type(error).__name__)
+        return None
+    if response.status_code < 400:
+        return response
+    log.warning("Direct stream was refused with %s", response.status_code)
+    await response.aclose()
+    return None
 
 
 async def stream_via_yt_dlp(source_url: str, request: Request) -> Response:
@@ -152,20 +171,15 @@ async def stream_via_yt_dlp(source_url: str, request: Request) -> Response:
         raise ResolverError("UPSTREAM_FAILED", "yt-dlp stream produced no output", 502)
 
     return StreamingResponse(
-        chain_process_stdout(first_chunk, process),
+        stream_process_stdout(first_chunk, process),
         status_code=200,
         media_type="application/octet-stream",
-        background=BackgroundTask(close_process_stream, process),
     )
 
 
 async def close_upstream_stream(response: httpx.Response, client: httpx.AsyncClient) -> None:
     await response.aclose()
     await client.aclose()
-
-
-def should_use_direct_proxy() -> bool:
-    return os.getenv("RESOLVER_ENABLE_DIRECT_PROXY", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 async def chain_stream_chunks(first_chunk: bytes, iterator):
@@ -176,38 +190,24 @@ async def chain_stream_chunks(first_chunk: bytes, iterator):
         yield chunk
 
 
-async def iter_process_stdout(process: asyncio.subprocess.Process):
-    if process.stdout is None:
-        return
-
-    while True:
-        chunk = await process.stdout.read(65536)
-        if not chunk:
-            break
-        yield chunk
-
-
-async def chain_process_stdout(first_chunk: bytes, process: asyncio.subprocess.Process):
-    if first_chunk:
-        yield first_chunk
-
-    async for chunk in iter_process_stdout(process):
-        yield chunk
+async def stream_process_stdout(first_chunk: bytes, process: asyncio.subprocess.Process):
+    try:
+        chunk = first_chunk
+        while chunk:
+            yield chunk
+            chunk = await process.stdout.read(65536)
+    finally:
+        # Also reached when the listener goes away in the middle of a track.
+        await close_process_stream(process)
 
 
 async def close_process_stream(process: asyncio.subprocess.Process) -> None:
-    stderr_output = b""
-    if process.stderr is not None:
-        try:
-            stderr_output = await asyncio.wait_for(process.stderr.read(), timeout=1)
-        except TimeoutError:
-            stderr_output = b""
-
-    if process.returncode is None:
+    if process.returncode is None and not process.stdout.at_eof():
         process.kill()
-        await process.wait()
 
-    if process.returncode not in (0, None):
+    # Reads what is left in the pipes, because waiting alone can hang while they are full.
+    _, stderr_output = await process.communicate()
+    if process.returncode > 0:
         logging.getLogger("resolver.stream").warning(
             "yt-dlp stream process exited with code %s: %s",
             process.returncode,

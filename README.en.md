@@ -1,0 +1,78 @@
+# HotCue
+
+[日本語](README.md)
+
+A Discord bot that plays YouTube tracks in voice channels. Built with TypeScript, discord.js and [Lavalink](https://github.com/lavalink-devs/Lavalink).
+
+The name comes from the hot cues on DJ gear, which jump to a point in a track, and from the queue of tracks.
+
+> [!IMPORTANT]
+> YouTube's terms of service do not allow playing the audio on its own without permission. Read them before you run this bot, and use it at your own risk.
+
+## Features
+
+- Search by title, or play from a URL or playlist
+- A control panel with buttons for pause, skip, previous, volume, repeat and shuffle
+- View and reorder the queue, and remove tracks
+- Japanese or English, per server
+- The queue survives a restart
+- Leaves after 3 minutes when nobody is there, or 10 minutes after the music ends
+
+## Commands
+
+All of them work as slash commands and with the `!` prefix.
+
+| Command | What it does |
+|---|---|
+| `/play <title or URL>` | Play a track or add it to the queue |
+| `/playnext <title or URL>` | Play a track right after the current one |
+| `/playlist <URL>` | Add a whole playlist |
+| `/pause` `/skip` `/stop` | Pause or resume, skip, stop |
+| `/previous` | Go back to the previous track |
+| `/seek <position>` | Move to a position, such as `1:30` |
+| `/volume <0-100>` | Change the volume, remembered per server |
+| `/repeat` | Switch between off, this track and the whole queue |
+| `/shuffle` | Shuffle |
+| `/queue` | View or reorder the queue, remove tracks |
+| `/join` `/leave` | Join or leave the voice channel |
+| `/lang <ja or en>` | Change the display language |
+| `/stats` `/help` | Usage statistics, help |
+
+## Running it
+
+Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications) and turn on the **Message Content Intent**.
+
+```bash
+cp .env.example .env   # fill in DISCORD_TOKEN, DISCORD_CLIENT_ID and LAVALINK_PASSWORD
+docker compose up -d --build
+docker compose exec bot node dist/scripts/register-commands.js   # once, and after changing commands
+```
+
+Choose a long `LAVALINK_PASSWORD` of your own. The Lavalink port is not published.
+
+### resolver-service
+
+resolver-service gets the audio from YouTube with yt-dlp. Docker starts it together with the bot. Lavalink, which is faster at it, does the searching.
+
+Without Docker, start it separately and set `RESOLVER_ENABLED=true` in `.env`. See [resolver-service](resolver-service/README.md) for how to run it and its settings. The bot also works without it, but many videos will not play.
+
+## Development
+
+Needs Node.js 24 or later.
+
+```bash
+npm install
+npm run dev
+npm run lint
+npm test
+```
+
+| Folder | Purpose |
+|---|---|
+| `src/audio` | Talking to Lavalink and resolver-service |
+| `src/queue` | The queue and playback |
+| `src/commands` | Commands |
+| `src/ui` | Control panel, queue and search results |
+| `src/events` | Events from Discord |
+| `src/storage` | SQLite |
+| `src/i18n` | Japanese and English texts |

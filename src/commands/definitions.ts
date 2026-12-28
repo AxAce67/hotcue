@@ -1,0 +1,82 @@
+import { SlashCommandBuilder, type RESTPostAPIChatInputApplicationCommandsJSONBody } from "discord.js";
+
+interface CommandText {
+  ja: string;
+  en: string;
+}
+
+const descriptions = {
+  help: { ja: "使い方と主なコマンドを表示します。", en: "Show how to use the bot." },
+  stats: { ja: "bot の利用状況を表示します。", en: "Show usage statistics." },
+  join: { ja: "ボイスチャンネルに参加します。", en: "Join your voice channel." },
+  play: { ja: "曲を再生またはキュー追加します。", en: "Play a track or add it to the queue." },
+  playnext: { ja: "今の曲の次に流します。", en: "Play a track right after the current one." },
+  playlist: {
+    ja: "YouTubeプレイリストを再生またはキュー追加します。",
+    en: "Play a YouTube playlist or add it to the queue."
+  },
+  pause: { ja: "再生/一時停止を切り替えます。", en: "Pause or resume playback." },
+  previous: { ja: "前の曲に戻ります。", en: "Go back to the previous track." },
+  seek: { ja: "再生する位置を変えます。", en: "Move to a position in the track." },
+  volume: { ja: "音量を変えます。", en: "Change the volume." },
+  repeat: {
+    ja: "リピートを切り替えます（オフ、この曲、キュー全体）。",
+    en: "Change the repeat mode: off, this track, whole queue."
+  },
+  shuffle: { ja: "未再生キューをシャッフルします。", en: "Shuffle the upcoming tracks." },
+  lang: { ja: "表示言語を切り替えます。", en: "Change the display language." },
+  skip: { ja: "現在の曲をスキップします。", en: "Skip the current track." },
+  stop: { ja: "再生を停止し、キューを消去します。", en: "Stop playback and clear the queue." },
+  queue: { ja: "現在のキューを表示します。", en: "Show the queue." },
+  leave: { ja: "VCから退出します。", en: "Leave the voice channel." }
+} satisfies Record<string, CommandText>;
+
+export type CommandName = keyof typeof descriptions;
+
+export function isCommandName(value: string): value is CommandName {
+  return Object.hasOwn(descriptions, value);
+}
+
+const options: Partial<Record<CommandName, { name: string; text: CommandText; choices?: { name: string; value: string }[] }>> = {
+  play: { name: "query", text: { ja: "URL または検索語", en: "URL or search text" } },
+  playnext: { name: "query", text: { ja: "URL または検索語", en: "URL or search text" } },
+  seek: { name: "position", text: { ja: "位置（例 1:30）", en: "Position, for example 1:30" } },
+  volume: { name: "percent", text: { ja: "0 から 100", en: "0 to 100" } },
+  playlist: { name: "query", text: { ja: "YouTubeプレイリストURL", en: "YouTube playlist URL" } },
+  lang: {
+    name: "language",
+    text: { ja: "表示言語", en: "Display language" },
+    choices: [
+      { name: "日本語", value: "ja" },
+      { name: "English", value: "en" }
+    ]
+  }
+};
+
+/** Each command takes at most one value. */
+export function getOptionName(name: CommandName): string | null {
+  return options[name]?.name ?? null;
+}
+
+export const slashCommandDefinitions: RESTPostAPIChatInputApplicationCommandsJSONBody[] = (
+  Object.keys(descriptions) as CommandName[]
+).map((name) => {
+  const { ja, en } = descriptions[name];
+  const command = new SlashCommandBuilder()
+    .setName(name)
+    .setDescription(ja)
+    .setDescriptionLocalizations({ "en-US": en, "en-GB": en });
+
+  const option = options[name];
+  if (option) {
+    command.addStringOption((builder) =>
+      builder
+        .setName(option.name)
+        .setDescription(option.text.ja)
+        .setDescriptionLocalizations({ "en-US": option.text.en, "en-GB": option.text.en })
+        .setRequired(true)
+        .addChoices(...(option.choices ?? []))
+    );
+  }
+  return command.toJSON();
+});

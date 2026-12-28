@@ -1,546 +1,363 @@
-import { describe, expect, it, vi } from "vitest";
-import { DefaultMusicService } from "../src/queue/music-service.js";
-import {
-  InMemoryQueueRepository,
-  InMemoryStatsRepository,
-  type QueueRepository
-} from "../src/storage/repositories.js";
-import type { JoinVoiceRequest, ResolvedTrack } from "../src/audio/audio-backend.js";
-import { AudioBackend, type PlaylistResolveOptions, type ResolvedPlaylist } from "../src/audio/audio-backend.js";
-import pino from "pino";
-import { BotStatsService } from "../src/stats/bot-stats-service.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { context, createHarness, makeTrack, settle } from "./helpers.js";
 
-class FakeAudioBackend extends AudioBackend {
-  public readonly plays: Array<{ encodedTrack?: string; playbackIdentifier?: string }> = [];
-  public readonly joins: JoinVoiceRequest[] = [];
-  public readonly resolveCalls: string[] = [];
-  public readonly resolvePlaylistCalls: Array<{ query: string; offset?: number; limit?: number }> = [];
-  public stopCalls = 0;
-  public connected = false;
-  public playbackPosition = 0;
+const PLAYLIST = "https://www.youtube.com/playlist?list=abc";
+const names = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`);
 
-  hasConnection(): boolean {
-    return this.connected;
-  }
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-  async join(request: JoinVoiceRequest): Promise<void> {
-    this.joins.push(request);
-    this.connected = true;
-  }
+describe("adding tracks", () => {
+  it("plays the first track at once and queues the second", async () => {
+    const { add, player, titles } = createHarness();
 
-  async leave(): Promise<void> {
-    this.connected = false;
-  }
+    expect((await add("a")).startedPlayback).toBe(true);
+    expect((await add("b")).startedPlayback).toBe(false);
 
-  async resolve(query: string): Promise<ResolvedTrack[]> {
-    const suffix = String(query);
-    this.resolveCalls.push(suffix);
-    if (suffix.endsWith("/playlist-1")) {
-      return [
-        {
-          trackId: "track-playlist-1",
-          title: "Playlist Track 1",
-          url: "https://example.com/playlist-1",
-          durationMs: 120000,
-          artworkUrl: "https://example.com/art.jpg",
-          encodedTrack: "encoded-playlist-1",
-          source: "youtube"
-        }
-      ];
-    }
+    expect(titles()).toEqual(["a", "b"]);
+    expect(player.played).toEqual(["a"]);
+    expect(player.joins).toHaveLength(1);
+  });
 
-    if (suffix.endsWith("/playlist-2")) {
-      return [
-        {
-          trackId: "track-playlist-2",
-          title: "Playlist Track 2",
-          url: "https://example.com/playlist-2",
-          durationMs: 180000,
-          artworkUrl: "https://example.com/art.jpg",
-          encodedTrack: "encoded-playlist-2",
-          source: "youtube"
-        }
-      ];
-    }
+  it("looks the same URL up only once", async () => {
+    const { add, service, source } = createHarness();
+    await add("a");
+    await service.stop("guild-1");
+    await add("a");
+    expect(source.resolved).toHaveLength(1);
+  });
 
-    if (suffix.includes("playlist")) {
-      return [
-        {
-          trackId: "track-playlist-1",
-          title: "Playlist Track 1",
-          url: "https://example.com/playlist-1",
-          durationMs: 120000,
-          artworkUrl: "https://example.com/art.jpg",
-          encodedTrack: "encoded-playlist-1",
-          source: "youtube"
-        },
-        {
-          trackId: "track-playlist-2",
-          title: "Playlist Track 2",
-          url: "https://example.com/playlist-2",
-          durationMs: 180000,
-          artworkUrl: "https://example.com/art.jpg",
-          encodedTrack: "encoded-playlist-2",
-          source: "youtube"
-        }
-      ];
-    }
+  it("counts plays and different tracks", async () => {
+    const { add, service, stats } = createHarness();
+    await add("a");
+    await add("b");
+    await service.skip("guild-1");
+    await add("a");
+    await service.skip("guild-1");
+    expect(stats.getStats()).toEqual({ totalPlayCount: 3, uniqueTrackCount: 2 });
+  });
 
-    return [
-      {
-        trackId: `track-${suffix}`,
-        title: `Test Track ${suffix}`,
-        url: `https://example.com/${suffix}`,
-        durationMs: 120000,
-        artworkUrl: "https://example.com/art.jpg",
-        encodedTrack: `encoded-${suffix}`,
-        source: "youtube"
+  it("retries a track that does not start", async () => {
+    const { add, player, titles } = createHarness();
+    player.failures.set("a", 1);
+    await add("a");
+    expect(titles()).toEqual(["a"]);
+    expect(player.played).toEqual(["a"]);
+  });
+
+  it("reports a track that never starts and leaves the queue empty", async () => {
+    const { add, player, titles } = createHarness();
+    player.failures.set("a", 9);
+    await expect(add("a")).rejects.toThrow("cannot play");
+    expect(titles()).toEqual([null]);
+  });
+});
+
+describe("playlists", () => {
+  it("loads long playlists in the background, in order", async () => {
+    const { service, source, titles } = createHarness();
+    source.playlist = names(100);
+    const result = await service.enqueuePlaylist(context, PLAYLIST, "user-1");
+    await settle();
+    expect(result).toMatchObject({ trackCount: 100, startedPlayback: true });
+    expect(titles()).toEqual(names(100));
+  });
+
+  it("keeps the order when tracks are added and skipped while it loads", async () => {
+    const { add, service, source, titles } = createHarness();
+    source.playlist = names(60);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const original = source.resolvePlaylist.bind(source);
+    source.resolvePlaylist = async (url, page) => {
+      if (page.offset > 0) {
+        await gate;
       }
-    ];
-  }
-
-  async resolvePlaylist(query: string, options?: PlaylistResolveOptions): Promise<ResolvedPlaylist> {
-    this.resolvePlaylistCalls.push({ query: String(query), offset: options?.offset, limit: options?.limit });
-    if (String(query).includes("playlist")) {
-      const allTracks: ResolvedTrack[] = [
-        {
-          trackId: "track-playlist-1",
-          title: "Playlist Track 1",
-          url: "https://example.com/playlist-1",
-          durationMs: 120000,
-          artworkUrl: "https://example.com/art.jpg",
-          source: "youtube"
-        },
-        {
-          trackId: "track-playlist-2",
-          title: "Playlist Track 2",
-          url: "https://example.com/playlist-2",
-          durationMs: 180000,
-          artworkUrl: "https://example.com/art.jpg",
-          source: "youtube"
-        }
-      ];
-      const offset = options?.offset ?? 0;
-      const limit = options?.limit ?? allTracks.length;
-      const tracks = allTracks.slice(offset, offset + limit);
-      const nextOffset = offset + limit < allTracks.length ? offset + limit : undefined;
-      return {
-        tracks,
-        totalCount: allTracks.length,
-        nextOffset
-      };
-    }
-
-    return {
-      tracks: await this.resolve(query),
-      totalCount: 1
+      return original(url, page);
     };
-  }
 
-  async play(
-    _guildId: string,
-    track: { encodedTrack?: string; playbackIdentifier?: string }
-  ): Promise<void> {
-    this.plays.push(track);
-  }
+    await service.enqueuePlaylist(context, PLAYLIST, "user-1");
+    await add("later");
+    await service.skip("guild-1");
+    release();
+    await settle();
 
-  getPlaybackPosition(): number {
-    return this.playbackPosition;
-  }
-
-  getConnectedGuildIds(): string[] {
-    return this.connected ? ["guild-1"] : [];
-  }
-
-  async stop(guildId: string): Promise<void> {
-    this.stopCalls += 1;
-    this.emit("trackEnd", guildId);
-  }
-
-  async pause(): Promise<void> {}
-
-  async resume(): Promise<void> {}
-}
-
-class ConcurrentSaveDetectingQueueRepository extends InMemoryQueueRepository {
-  private saveInProgress = false;
-
-  async saveQueue(state: Parameters<QueueRepository["saveQueue"]>[0]): Promise<void> {
-    if (this.saveInProgress) {
-      throw new Error("concurrent save detected");
-    }
-
-    this.saveInProgress = true;
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await super.saveQueue(state);
-    } finally {
-      this.saveInProgress = false;
-    }
-  }
-}
-
-class FlakyPlayAudioBackend extends FakeAudioBackend {
-  private failedTrackIds = new Set<string>();
-
-  override async play(
-    guildId: string,
-    track: { encodedTrack?: string; playbackIdentifier?: string }
-  ): Promise<void> {
-    const trackId = track.encodedTrack ?? track.playbackIdentifier ?? "unknown";
-    if (!this.failedTrackIds.has(trackId)) {
-      this.failedTrackIds.add(trackId);
-      throw new Error("transient play failure");
-    }
-
-    await super.play(guildId, track);
-  }
-}
-
-describe("DefaultMusicService", () => {
-  function createService(audio: FakeAudioBackend, queueRepository: QueueRepository = new InMemoryQueueRepository()) {
-    return new DefaultMusicService(
-      queueRepository,
-      audio,
-      new BotStatsService(new InMemoryStatsRepository()),
-      pino({ enabled: false })
-    );
-  }
-
-  it("plays immediately when the queue is empty", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    const track = await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    const queue = await service.getQueue("guild-1");
-    expect(track.title).toBe("Test Track song");
-    expect(track.artworkUrl).toBe("https://example.com/art.jpg");
-    expect(queue.currentTrack?.title).toBe("Test Track song");
-    expect(queue.upcomingTracks).toHaveLength(0);
+    expect(titles()).toEqual([...names(60).slice(1), "later"]);
   });
 
-  it("queues a second track while a track is already playing", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack?.title).toBe("Test Track song-1");
-    expect(queue.upcomingTracks).toHaveLength(1);
-    expect(audio.plays).toHaveLength(1);
-  });
-
-  it("reuses cached query resolutions for repeated direct plays", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
-    const query = "https://www.youtube.com/watch?v=abc123";
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query, requestedBy: "user-1", requestedAt: Date.now() }
-    );
+  it("stops loading when playback is stopped", async () => {
+    const { service, source, titles } = createHarness();
+    source.playlist = names(100);
+    await service.enqueuePlaylist(context, PLAYLIST, "user-1");
     await service.stop("guild-1");
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query, requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    expect(audio.resolveCalls.filter((value) => value === query)).toHaveLength(1);
+    await settle();
+    expect(titles()).toEqual([null]);
   });
 
-  it("enqueues all tracks from a playlist", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
-
-    const result = await service.enqueuePlaylist(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "https://www.youtube.com/playlist?list=abc", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    const queue = await service.getQueue("guild-1");
-    expect(result.totalCount).toBe(2);
-    expect(queue.currentTrack?.title).toBe("Playlist Track 1");
-    expect(queue.upcomingTracks).toHaveLength(1);
-    expect(queue.upcomingTracks[0]?.title).toBe("Playlist Track 2");
-    expect(audio.plays).toHaveLength(1);
+  it("resolves the next tracks ahead of time", async () => {
+    const { service, source } = createHarness();
+    source.playlist = names(3);
+    await service.enqueuePlaylist(context, PLAYLIST, "user-1");
+    await settle();
+    const before = source.resolved.length;
+    await service.skip("guild-1");
+    expect(before).toBe(3);
+    expect(source.resolved).toHaveLength(3);
   });
 
-  it("prefetches upcoming playlist tracks so skip can advance without another resolve", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
+  it("skips tracks that cannot be played", async () => {
+    const { service, source, player, titles } = createHarness();
+    source.playlist = names(3);
+    player.failures.set("p0", 2);
+    await service.enqueuePlaylist(context, PLAYLIST, "user-1");
+    expect(titles()).toEqual(["p1", "p2"]);
+  });
+});
 
-    const result = await service.enqueuePlaylist(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "https://www.youtube.com/playlist?list=abc", requestedBy: "user-1", requestedAt: Date.now() }
-    );
+describe("moving through the queue", () => {
+  it("plays on after a track ends", async () => {
+    const { add, player, titles } = createHarness();
+    await add("a");
+    await add("b");
+    player.emit("trackEnd", "guild-1");
+    await settle();
+    expect(titles()).toEqual(["b"]);
+  });
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  it("still advances after the queue ran empty once", async () => {
+    const { add, player, titles } = createHarness();
+    await add("a");
+    player.emit("trackEnd", "guild-1");
+    await settle();
+    expect(titles()).toEqual([null]);
 
-    expect(result.totalCount).toBe(2);
-    expect(audio.resolveCalls.filter((query) => query.endsWith("/playlist-1"))).toHaveLength(1);
-    expect(audio.resolveCalls.filter((query) => query.endsWith("/playlist-2"))).toHaveLength(1);
+    await add("b");
+    await add("c");
+    player.emit("trackEnd", "guild-1");
+    await settle();
+    expect(titles()).toEqual(["c"]);
+  });
+
+  it("does not skip twice when a track ends during a skip", async () => {
+    const { add, player, service, titles } = createHarness();
+    await add("a");
+    await add("b");
+    await add("c");
+    const skipping = service.skip("guild-1");
+    player.emit("trackEnd", "guild-1");
+    await skipping;
+    await settle();
+    expect(titles()).toEqual(["b", "c"]);
+  });
+
+  it("repeats a track, and a skip turns repeat off", async () => {
+    const { add, player, service, titles } = createHarness();
+    await add("a");
+    await add("b");
+    await service.cycleRepeat("guild-1");
+    player.emit("trackEnd", "guild-1");
+    await settle();
+    expect(player.played).toEqual(["a", "a"]);
 
     await service.skip("guild-1");
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack?.title).toBe("Playlist Track 2");
-    expect(audio.resolveCalls.filter((query) => query.endsWith("/playlist-2"))).toHaveLength(1);
+    expect(titles()).toEqual(["b"]);
+    expect(service.getQueue("guild-1").repeatMode).toBe("off");
   });
 
-  it("retries the same track once before skipping when playback start fails", async () => {
-    const audio = new FlakyPlayAudioBackend();
-    const service = createService(audio);
-
-    await service.enqueuePlaylist(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "https://www.youtube.com/playlist?list=abc", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack?.title).toBe("Playlist Track 1");
-    expect(audio.plays).toHaveLength(1);
-  });
-
-  it("advances to the next track on skip", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
-
-    await service.skip("guild-1");
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack?.title).toBe("Test Track song-2");
-    expect(queue.upcomingTracks).toHaveLength(0);
-  });
-
-  it("clears the queue on stop", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    await service.stop("guild-1");
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack).toBeNull();
-    expect(queue.upcomingTracks).toHaveLength(0);
-    expect(queue.isStopped).toBe(true);
-  });
-
-  it("returns to idle after the last track ends and clears the player", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    audio.emit("trackEnd", "guild-1");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack).toBeNull();
-    expect(queue.upcomingTracks).toHaveLength(0);
-    expect(queue.isPlaying).toBe(false);
-    expect(queue.isStopped).toBe(true);
-    expect(audio.stopCalls).toBe(1);
-  });
-
-  it("disconnects while keeping the queue", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
-
-    const state = await service.disconnectKeepingQueue("guild-1");
-
-    expect(state.currentTrack).toBeNull();
-    expect(state.upcomingTracks).toHaveLength(2);
-    expect(state.upcomingTracks[0]?.title).toBe("Test Track song-1");
-    expect(state.voiceChannelId).toBeNull();
-    expect(state.isStopped).toBe(true);
-    expect(audio.connected).toBe(false);
-  });
-
-  it("ignores manual voice disconnect normalization while leaving", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    const leavePromise = service.leave("guild-1");
-    audio.emit("voiceDisconnected", "guild-1");
-    await leavePromise;
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack).toBeNull();
-    expect(queue.upcomingTracks).toHaveLength(0);
-    expect(queue.voiceChannelId).toBeNull();
-  });
-
-  it("toggles pause state", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    const paused = await service.togglePause("guild-1");
-    expect(paused.isPaused).toBe(true);
-
-    const resumed = await service.togglePause("guild-1");
-    expect(resumed.isPaused).toBe(false);
-  });
-
-  it("toggles repeat mode", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    const enabled = await service.toggleRepeat("guild-1");
-    expect(enabled.repeatMode).toBe("track");
-
-    const disabled = await service.toggleRepeat("guild-1");
-    expect(disabled.repeatMode).toBe("off");
-  });
-
-  it("shuffles only upcoming tracks", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-3", requestedBy: "user-3", requestedAt: Date.now() }
-    );
-
-    const before = await service.getQueue("guild-1");
-    const currentTitle = before.currentTrack?.title;
-    const originalUpcoming = before.upcomingTracks.map((track) => track.trackId).sort();
-
-    const shuffled = await service.shuffleUpcoming("guild-1");
-    expect(shuffled.currentTrack?.title).toBe(currentTitle);
-    expect(shuffled.upcomingTracks.map((track) => track.trackId).sort()).toEqual(originalUpcoming);
-  });
-
-  it("turns repeat off when skipping", async () => {
-    const service = createService(new FakeAudioBackend());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
-    await service.toggleRepeat("guild-1");
-
-    await service.skip("guild-1");
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.repeatMode).toBe("off");
-    expect(queue.currentTrack?.title).toBe("Test Track song-2");
-  });
-
-  it("retries the current track once after a track exception before advancing", async () => {
+  it("retries a track that fails while playing, then moves on", async () => {
     vi.useFakeTimers();
-    const audio = new FakeAudioBackend();
-    const service = createService(audio);
+    const { add, player, service, titles } = createHarness();
+    const unplayable = vi.fn();
+    service.on("trackUnplayable", (_guildId, track) => unplayable(track.title));
+    await add("a");
+    await add("b");
 
-    await service.enqueuePlaylist(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "https://www.youtube.com/playlist?list=abc", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-
-    audio.emit("trackException", "guild-1");
+    player.emit("trackFailed", "guild-1");
     await vi.advanceTimersByTimeAsync(1600);
+    expect(player.played).toEqual(["a", "a"]);
+    expect(unplayable).not.toHaveBeenCalled();
 
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack?.title).toBe("Playlist Track 1");
-
-    vi.useRealTimers();
+    player.emit("trackFailed", "guild-1");
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(titles()).toEqual(["b"]);
+    expect(unplayable).toHaveBeenCalledExactlyOnceWith("Track a");
   });
 
-  it("serializes same-guild mutations to avoid overlapping queue saves", async () => {
-    const audio = new FakeAudioBackend();
-    const service = createService(audio, new ConcurrentSaveDetectingQueueRepository());
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
-
-    await expect(Promise.all([service.skip("guild-1"), service.toggleRepeat("guild-1")])).resolves.toBeDefined();
-
-    const queue = await service.getQueue("guild-1");
-    expect(queue.currentTrack?.title).toBe("Test Track song-2");
+  it("reports the end of the queue", async () => {
+    const { add, player, service } = createHarness();
+    const ended = vi.fn();
+    service.on("queueEnded", ended);
+    await add("a");
+    player.emit("trackEnd", "guild-1");
+    await settle();
+    expect(ended).toHaveBeenCalledOnce();
   });
+});
 
-  it("records total and unique track stats when tracks start", async () => {
-    const statsRepository = new InMemoryStatsRepository();
-    const service = new DefaultMusicService(
-      new InMemoryQueueRepository(),
-      new FakeAudioBackend(),
-      new BotStatsService(statsRepository),
-      pino({ enabled: false })
-    );
-
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-1", requestedBy: "user-1", requestedAt: Date.now() }
-    );
-    await service.enqueue(
-      { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 },
-      { query: "song-2", requestedBy: "user-2", requestedAt: Date.now() }
-    );
+describe("going back and repeating the queue", () => {
+  it("goes back to the track before and then plays on", async () => {
+    const { add, service, titles } = createHarness();
+    for (const name of ["a", "b", "c"]) {
+      await add(name);
+    }
+    expect(service.hasPrevious("guild-1")).toBe(false);
     await service.skip("guild-1");
-
-    const stats = await statsRepository.getStats();
-    expect(stats.totalPlayCount).toBe(2);
-    expect(stats.uniqueTrackCount).toBe(2);
+    await service.previous(context);
+    expect(titles()).toEqual(["a", "b", "c"]);
+    await expect(service.previous(context)).rejects.toThrow("NO_PREVIOUS_TRACK");
   });
+
+  it("goes back after the queue has ended", async () => {
+    const { add, service, titles } = createHarness();
+    await add("a");
+    await service.skip("guild-1");
+    await service.previous(context);
+    expect(titles()).toEqual(["a"]);
+  });
+
+  it("repeats the whole queue without doubling tracks", async () => {
+    const { add, service, titles } = createHarness();
+    await add("a");
+    await add("b");
+    await service.cycleRepeat("guild-1");
+    await service.cycleRepeat("guild-1");
+    await service.skip("guild-1");
+    expect(titles()).toEqual(["b", "a"]);
+    await service.previous(context);
+    expect(titles()).toEqual(["a", "b"]);
+    expect((await service.cycleRepeat("guild-1")).repeatMode).toBe("off");
+  });
+
+  it("drops a broken track from a repeating queue", async () => {
+    vi.useFakeTimers();
+    const { add, player, service, titles } = createHarness();
+    await add("a");
+    await add("b");
+    await service.cycleRepeat("guild-1");
+    await service.cycleRepeat("guild-1");
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      player.emit("trackFailed", "guild-1");
+      await vi.advanceTimersByTimeAsync(1600);
+    }
+    expect(titles()).toEqual(["b"]);
+  });
+});
+
+describe("controls", () => {
+  it("puts tracks right after the current one", async () => {
+    const { add, service, titles } = createHarness();
+    for (const name of ["a", "b", "c"]) {
+      await add(name);
+    }
+    await service.enqueueTrack(context, makeTrack("x"), "user-1", "next");
+    expect(titles()).toEqual(["a", "x", "b", "c"]);
+    await service.moveToFront("guild-1", 2, "c");
+    expect(titles()).toEqual(["a", "c", "x", "b"]);
+  });
+
+  it("keeps the volume for the next session", async () => {
+    const { add, player, service } = createHarness();
+    await add("a");
+    expect(await service.setVolume("guild-1", 40)).toBe(40);
+    await service.leave("guild-1");
+    player.volume = 100;
+    await add("a");
+    expect(player.volume).toBe(40);
+  });
+
+  it("seeks only inside the track", async () => {
+    const { add, player, service } = createHarness();
+    await add("a");
+    await service.seek("guild-1", 60_000);
+    await expect(service.seek("guild-1", 120_000)).rejects.toThrow("SEEK_TOO_FAR");
+    expect(player.seeks).toEqual([60_000]);
+  });
+
+  it("pauses and resumes", async () => {
+    const { add, service } = createHarness();
+    await add("a");
+    expect((await service.togglePause("guild-1")).isPaused).toBe(true);
+    expect((await service.togglePause("guild-1")).isPaused).toBe(false);
+  });
+
+  it("shuffles only the upcoming tracks", async () => {
+    const { add, service, titles } = createHarness();
+    for (const name of ["a", "b", "c", "d"]) {
+      await add(name);
+    }
+    await service.shuffle("guild-1");
+    expect(titles()[0]).toBe("a");
+    expect(titles().slice(1).sort()).toEqual(["b", "c", "d"]);
+  });
+
+  it("does not remove another track when the queue has moved on", async () => {
+    const { add, service, titles } = createHarness();
+    for (const name of ["a", "b", "c"]) {
+      await add(name);
+    }
+    await service.skip("guild-1");
+    await expect(service.removeUpcoming("guild-1", 0, "b")).rejects.toThrow("QUEUE_INDEX_INVALID");
+    await service.removeUpcoming("guild-1", 0, "c");
+    expect(titles()).toEqual(["b"]);
+  });
+
+  it("only lets people in the same voice channel take control", async () => {
+    const { add, service, player } = createHarness();
+    expect(() => service.requireVoiceAccess("guild-1", null)).toThrow("VOICE_REQUIRED");
+    await add("a");
+    expect(() => service.requireVoiceAccess("guild-1", "voice-2")).toThrow("VOICE_MISMATCH");
+
+    player.emit("voiceMoved", "guild-1", "voice-2");
+    await settle();
+    expect(service.requireVoiceAccess("guild-1", "voice-2")).toBe("voice-2");
+  });
+});
+
+describe("leaving", () => {
+  it("keeps the queue on an idle disconnect and resumes from it", async () => {
+    const { add, player, service, titles } = createHarness();
+    await add("a");
+    await add("b");
+    await service.disconnectKeepingQueue("guild-1");
+    expect(titles()).toEqual([null, "a", "b"]);
+    expect(player.connected).toBe(false);
+
+    await service.resumeFromQueue(context);
+    expect(titles()).toEqual(["a", "b"]);
+    expect(player.connected).toBe(true);
+  });
+
+  it("keeps the queue when someone disconnects the bot", async () => {
+    const { add, player, titles } = createHarness();
+    await add("a");
+    player.connected = false;
+    player.emit("voiceDisconnected", "guild-1");
+    await settle();
+    expect(titles()).toEqual([null, "a"]);
+  });
+
+  it("plays again when a track is added right after a disconnect", async () => {
+    const { add, player, titles } = createHarness();
+    await add("a");
+    player.connected = false;
+    await add("b");
+    expect(player.played).toEqual(["a", "b"]);
+    expect(titles()).toEqual(["b", "a"]);
+  });
+
+  it("forgets the queue on leave", async () => {
+    const { add, service, queues } = createHarness();
+    await add("a");
+    await service.leave("guild-1");
+    expect(queues.listGuildIds()).toEqual([]);
+  });
+});
+
+it("does not store stream URLs in the queue", async () => {
+  const { service, queues, source, player } = createHarness();
+  source.resolve = async () => [makeTrack("a", { playbackIdentifier: "http://resolver/stream/1" })];
+  await service.enqueueUrl(context, "https://youtu.be/a", "user-1");
+  expect(player.played).toEqual(["http://resolver/stream/1"]);
+  expect(queues.load("guild-1").currentTrack?.playbackIdentifier).toBeUndefined();
 });

@@ -1,1123 +1,649 @@
 import { EventEmitter } from "node:events";
 import type pino from "pino";
-import type { AudioBackend, ResolvedTrack } from "../audio/audio-backend.js";
-import type { QueueRepository } from "../storage/repositories.js";
-import { loadOrCreateQueueState } from "../storage/repositories.js";
-import type { BotStatsService } from "../stats/bot-stats-service.js";
-import { MusicBotError } from "../errors/music-error.js";
-import type {
-  GuildQueueState,
-  QueueTrack,
-  QueueView,
-  TextChannelId,
-  TrackRequest,
-  VoiceChannelId
-} from "../types/music.js";
+import type { AudioPlayer } from "../audio/audio-backend.js";
+import { MusicBotError } from "../errors.js";
+import type { QueueRepository } from "../storage/queue-repository.js";
+import type { SettingsRepository } from "../storage/settings-repository.js";
+import type { StatsRepository } from "../storage/stats-repository.js";
+import type { GuildQueueState, QueueTrack, ResolvedTrack } from "../types/music.js";
+import { KeyedLock } from "../utils/keyed-lock.js";
+import { PlaylistLoads, type PlaylistLoad } from "./playlist-loads.js";
+import type { TrackResolver } from "./track-resolver.js";
+
+const PREFETCH_COUNT = 3;
+const FIRST_PLAYLIST_PAGE = 25;
+const NEXT_PLAYLIST_PAGE = 50;
+const FAILURE_RETRY_DELAY_MS = 1500;
+const MAX_HISTORY = 50;
+const NEXT_REPEAT_MODE = { off: "track", track: "queue", queue: "off" } as const;
 
 export interface JoinContext {
   guildId: string;
-  voiceChannelId: VoiceChannelId;
-  textChannelId: TextChannelId;
+  voiceChannelId: string;
+  textChannelId: string;
   shardId: number;
 }
 
-export interface MusicService {
-  join(context: JoinContext): Promise<void>;
-  enqueue(context: JoinContext, request: TrackRequest): Promise<QueueTrack>;
-  enqueuePlaylist(context: JoinContext, request: TrackRequest): Promise<PlaylistEnqueueResult>;
-  search(query: string): Promise<ResolvedTrack[]>;
-  enqueueResolvedTrack(context: JoinContext, track: ResolvedTrack, requestedBy: string): Promise<QueueTrack>;
-  togglePause(guildId: string): Promise<GuildQueueState>;
-  resumeFromQueue(context: JoinContext): Promise<GuildQueueState>;
-  skip(guildId: string): Promise<QueueTrack | null>;
-  stop(guildId: string): Promise<void>;
-  leave(guildId: string): Promise<void>;
-  disconnectKeepingQueue(guildId: string): Promise<GuildQueueState>;
-  resume(guildId: string, shardId: number): Promise<void>;
-  normalizeRecoveredQueue(guildId: string): Promise<GuildQueueState>;
-  getQueue(guildId: string): Promise<GuildQueueState>;
-  getQueueView(guildId: string): Promise<QueueView>;
-  getPlaybackPosition(guildId: string): number;
-  removeUpcomingTrack(guildId: string, queueIndex: number): Promise<QueueTrack>;
-  toggleRepeat(guildId: string): Promise<GuildQueueState>;
-  shuffleUpcoming(guildId: string): Promise<GuildQueueState>;
-  setControlMessageId(guildId: string, messageId: string | null): Promise<void>;
-  recoverQueues(): Promise<GuildQueueState[]>;
-  disconnectAllVoiceConnections(): Promise<void>;
-  prepareForShutdown(): Promise<GuildQueueState[]>;
+export type QueuePosition = "next" | "end";
+
+export interface EnqueueResult {
+  track: QueueTrack;
+  trackCount: number;
+  startedPlayback: boolean;
 }
 
-export interface PlaylistEnqueueResult {
-  tracks: QueueTrack[];
-  totalCount: number;
+interface MusicServiceEvents {
+  trackAdvanced: [guildId: string];
+  queueEnded: [guildId: string];
+  trackUnplayable: [guildId: string, track: QueueTrack];
+  disconnected: [guildId: string];
 }
 
-export class DefaultMusicService extends EventEmitter implements MusicService {
-  private readonly suppressedTrackEndGuilds = new Set<string>();
-  private readonly suppressedVoiceDisconnectGuilds = new Set<string>();
-  private readonly trackFailureRecoveryTimers = new Map<string, NodeJS.Timeout>();
-  private readonly resolvedQueryCache = new Map<string, { tracks: ResolvedTrack[]; expiresAt: number }>();
-  private readonly resolvedQueryInflight = new Map<string, Promise<ResolvedTrack[]>>();
-  private readonly playableTrackCache = new Map<string, { track: QueueTrack; expiresAt: number }>();
-  private readonly playableTrackInflight = new Map<string, Promise<QueueTrack>>();
-  private readonly playlistLoadState = new Map<string, { generation: number; insertIndex: number }>();
-  private readonly playlistLoadGeneration = new Map<string, number>();
-  private readonly guildOperations = new Map<string, Promise<void>>();
-  private readonly trackFailureAttempts = new Map<string, { trackId: string; attempts: number }>();
-  private readonly trackEndHandler = async (guildId: string) => {
-    try {
-      await this.runGuildOperation(guildId, async () => {
-        this.clearTrackFailureRecovery(guildId);
-        if (this.suppressedTrackEndGuilds.delete(guildId)) {
-          this.logger.info({ guildId }, "Ignoring track end triggered by manual stop");
-          return;
-        }
-
-        await this.advanceQueue(guildId);
-      });
-    } catch (error) {
-      this.logger.error({ err: error, guildId }, "Failed to advance queue");
-    }
-  };
+export class MusicService extends EventEmitter<MusicServiceEvents> {
+  private readonly lock = new KeyedLock();
+  private readonly playlistLoads = new PlaylistLoads();
+  private readonly failureTimers = new Map<string, NodeJS.Timeout>();
+  private readonly retriedTracks = new Map<string, string>();
+  /** Played tracks, newest last. Only kept while the bot runs. */
+  private readonly history = new Map<string, QueueTrack[]>();
+  /** Changes with every start and stop, so that late events of an older track can be told apart. */
+  private readonly playbackIds = new Map<string, number>();
 
   constructor(
-    private readonly queueRepository: QueueRepository,
-    private readonly audioBackend: AudioBackend,
-    private readonly botStatsService: BotStatsService,
+    private readonly queues: QueueRepository,
+    private readonly stats: StatsRepository,
+    private readonly settings: SettingsRepository,
+    private readonly player: AudioPlayer,
+    private readonly tracks: TrackResolver,
     private readonly logger: pino.Logger
   ) {
     super();
-    this.audioBackend.on("trackEnd", this.trackEndHandler);
-    this.audioBackend.on("trackException", async (guildId: string) => {
-      try {
-        await this.runGuildOperation(guildId, () => this.scheduleTrackFailureRecovery(guildId));
-      } catch (error) {
-        this.logger.error({ err: error, guildId }, "Failed to schedule track failure recovery");
-      }
+    player.on("trackEnd", (guildId) => this.onTrackEnd(guildId));
+    player.on("trackFailed", (guildId) => this.onTrackFailed(guildId));
+    player.on("voiceDisconnected", (guildId) => this.onVoiceDisconnected(guildId));
+    player.on("voiceMoved", (guildId, voiceChannelId) => {
+      this.runInBackground(guildId, "follow the voice channel", async () => {
+        this.queues.save({ ...this.queues.load(guildId), voiceChannelId });
+      });
     });
-    this.audioBackend.on("voiceDisconnected", async (guildId: string) => {
-      try {
-        await this.runGuildOperation(guildId, async () => {
-          if (this.suppressedVoiceDisconnectGuilds.delete(guildId)) {
-            this.logger.info({ guildId }, "Ignoring voice disconnect triggered by manual leave");
-            return;
-          }
-          await this.handleVoiceDisconnected(guildId);
-        });
-      } catch (error) {
-        this.logger.error({ err: error, guildId }, "Failed to normalize queue after voice disconnect");
-      }
-    });
+  }
+
+  getQueue(guildId: string): GuildQueueState {
+    return this.queues.load(guildId);
+  }
+
+  getPlaybackPosition(guildId: string): number {
+    return this.player.getPosition(guildId);
+  }
+
+  getConnectedGuildIds(): string[] {
+    return this.player.getConnectedGuildIds();
+  }
+
+  listGuildIds(): string[] {
+    return this.queues.listGuildIds();
+  }
+
+  /** Only people in the bot's voice channel may control it. */
+  requireVoiceAccess(guildId: string, voiceChannelId: string | null): string {
+    if (!voiceChannelId) {
+      throw new MusicBotError("VOICE_REQUIRED");
+    }
+    if (this.player.hasConnection(guildId) && this.getQueue(guildId).voiceChannelId !== voiceChannelId) {
+      throw new MusicBotError("VOICE_MISMATCH");
+    }
+    return voiceChannelId;
+  }
+
+  /** Loads a track that is likely to be the next one to start. */
+  prepare(guildId: string, track: ResolvedTrack): void {
+    if (!this.getQueue(guildId).currentTrack) {
+      this.tracks.prefetch([this.tracks.toQueueTrack(track, "")]);
+    }
+  }
+
+  search(query: string): Promise<ResolvedTrack[]> {
+    return this.tracks.query(query);
   }
 
   async join(context: JoinContext): Promise<void> {
-    await this.runGuildOperation(context.guildId, async () => {
-      this.logger.info(
-        {
-          guildId: context.guildId,
-          voiceChannelId: context.voiceChannelId,
-          textChannelId: context.textChannelId
-        },
-        "Joining voice channel"
-      );
-      const state = await loadOrCreateQueueState(this.queueRepository, context.guildId);
-      state.voiceChannelId = context.voiceChannelId;
-      state.textChannelId = context.textChannelId;
-      state.updatedAt = Date.now();
-
-      await this.audioBackend.join({
-        guildId: context.guildId,
-        voiceChannelId: context.voiceChannelId,
-        textChannelId: context.textChannelId,
-        shardId: context.shardId
-      });
-
-      await this.queueRepository.saveQueue(state);
+    await this.lock.run(context.guildId, async () => {
+      this.queues.save(await this.connect(context));
     });
   }
 
-  async enqueue(context: JoinContext, request: TrackRequest): Promise<QueueTrack> {
-    return this.runGuildOperation(context.guildId, async () => {
-      this.logger.info(
-        {
-          guildId: context.guildId,
-          voiceChannelId: context.voiceChannelId,
-          query: request.query,
-          requestedBy: request.requestedBy
-        },
-        "Queueing track request"
-      );
-      const state = await loadOrCreateQueueState(this.queueRepository, context.guildId);
-      state.voiceChannelId = context.voiceChannelId;
-      state.textChannelId = context.textChannelId;
+  async enqueueUrl(
+    context: JoinContext,
+    url: string,
+    requestedBy: string,
+    position: QueuePosition = "end"
+  ): Promise<EnqueueResult> {
+    const [[track]] = await Promise.all([this.tracks.query(url), this.join(context)]);
+    if (!track) {
+      throw new MusicBotError("TRACK_NOT_FOUND", url);
+    }
+    return this.enqueue(context, [track], requestedBy, position);
+  }
 
-      const joinPromise = this.startJoinIfNeeded(context, "No active Lavalink connection, joining before playback");
-      const resolved = await this.resolveQuery(request.query);
-      await joinPromise;
-      const selectedTrack = resolved[0];
+  async enqueueTrack(
+    context: JoinContext,
+    track: ResolvedTrack,
+    requestedBy: string,
+    position: QueuePosition = "end"
+  ): Promise<EnqueueResult> {
+    this.prepare(context.guildId, track);
+    return this.enqueue(context, [track], requestedBy, position);
+  }
 
-      if (!selectedTrack) {
-        throw new MusicBotError("TRACK_NOT_FOUND", "該当する曲が見つかりませんでした。");
+  async enqueuePlaylist(
+    context: JoinContext,
+    url: string,
+    requestedBy: string,
+    position: QueuePosition = "end"
+  ): Promise<EnqueueResult> {
+    const [page] = await Promise.all([this.tracks.playlistPage(url, 0, FIRST_PLAYLIST_PAGE), this.join(context)]);
+    if (page.tracks.length === 0) {
+      throw new MusicBotError("PLAYLIST_NOT_FOUND", url);
+    }
+
+    const result = await this.enqueue(context, page.tracks, requestedBy, position, (load) => {
+      if (page.nextOffset !== undefined) {
+        void this.loadPlaylistRest(context.guildId, load, url, requestedBy, page.nextOffset);
       }
-
-      return this.enqueueResolved(context, state, selectedTrack, request.requestedBy);
+      return page.nextOffset !== undefined;
     });
+    return { ...result, trackCount: page.totalCount };
   }
 
-  async enqueuePlaylist(context: JoinContext, request: TrackRequest): Promise<PlaylistEnqueueResult> {
-    return this.runGuildOperation(context.guildId, async () => {
-      this.logger.info(
-        {
-          guildId: context.guildId,
-          voiceChannelId: context.voiceChannelId,
-          query: request.query,
-          requestedBy: request.requestedBy
-        },
-        "Queueing playlist request"
-      );
-      const state = await loadOrCreateQueueState(this.queueRepository, context.guildId);
-      state.voiceChannelId = context.voiceChannelId;
-      state.textChannelId = context.textChannelId;
-
-      const joinPromise = this.startJoinIfNeeded(
-        context,
-        "No active Lavalink connection, joining before playlist playback"
-      );
-      const startedImmediately = state.currentTrack === null;
-      const initialPlaylist = startedImmediately
-        ? await this.audioBackend.resolvePlaylist(request.query, { offset: 0, limit: PLAYLIST_INITIAL_BATCH_SIZE })
-        : null;
-      const resolved = initialPlaylist ?? (await this.resolveEntirePlaylist(request.query));
-      await joinPromise;
-      if (resolved.tracks.length === 0) {
-        throw new MusicBotError("TRACK_NOT_FOUND", "プレイリストの曲が見つかりませんでした。");
-      }
-
-      const queuedTracks = resolved.tracks.map((track) => createQueueTrack(track, request.requestedBy));
-      if (!startedImmediately) {
-        state.upcomingTracks.push(...queuedTracks);
-        state.updatedAt = Date.now();
-        await this.queueRepository.saveQueue(state);
-        this.prefetchQueueTracks(state);
-        return { tracks: queuedTracks, totalCount: resolved.totalCount };
-      }
-
-      const [firstTrack, ...upcomingTracks] = queuedTracks;
-      if (!firstTrack) {
-        throw new MusicBotError("PLAYLIST_NOT_FOUND", "プレイリストを取得できませんでした。");
-      }
-
-      state.currentTrack = firstTrack;
-      state.upcomingTracks.push(...upcomingTracks);
-      state.isPlaying = true;
-      state.isPaused = false;
-      state.isStopped = false;
-      state.updatedAt = Date.now();
-
-      this.logger.info({ guildId: context.guildId, trackTitle: firstTrack.title }, "Playing track immediately");
-      const startedTrack = await this.startPlaybackFromCurrent(context.guildId, state, true);
-      if (!startedTrack) {
-        throw new MusicBotError("PLAYLIST_NOT_FOUND", "プレイリストを取得できませんでした。");
-      }
-
-      if (initialPlaylist?.nextOffset !== undefined) {
-        const generation = this.beginPlaylistLoad(context.guildId, state.upcomingTracks.length);
-        this.loadRemainingPlaylistTracks(
-          context.guildId,
-          request.query,
-          request.requestedBy,
-          initialPlaylist.nextOffset,
-          generation
-        );
-      } else {
-        this.clearPlaylistLoad(context.guildId);
-      }
-
-      return { tracks: [startedTrack, ...state.upcomingTracks], totalCount: resolved.totalCount };
-    });
-  }
-
-  async search(query: string): Promise<ResolvedTrack[]> {
-    return this.resolveQuery(query);
-  }
-
-  async enqueueResolvedTrack(context: JoinContext, track: ResolvedTrack, requestedBy: string): Promise<QueueTrack> {
-    return this.runGuildOperation(context.guildId, async () => {
-      const state = await loadOrCreateQueueState(this.queueRepository, context.guildId);
-      state.voiceChannelId = context.voiceChannelId;
-      state.textChannelId = context.textChannelId;
-
-      await this.startJoinIfNeeded(context, "No active Lavalink connection, joining before playback");
-
-      return this.enqueueResolved(context, state, track, requestedBy);
-    });
-  }
-
-  async skip(guildId: string): Promise<QueueTrack | null> {
-    return this.runGuildOperation(guildId, async () => {
-      this.logger.info({ guildId }, "Skipping current track");
-      const state = await this.getQueue(guildId);
+  async skip(guildId: string): Promise<void> {
+    await this.lock.run(guildId, async () => {
+      const state = this.getQueue(guildId);
       if (!state.currentTrack) {
-        throw new MusicBotError("QUEUE_EMPTY", "現在再生中の曲はありません。");
+        throw new MusicBotError("QUEUE_EMPTY");
+      }
+      if (state.repeatMode === "track") {
+        state.repeatMode = "off";
+      }
+      await this.advance(state);
+    });
+  }
+
+  /** Goes back one track. The current one plays again after it. */
+  async previous(context: JoinContext): Promise<void> {
+    const { guildId } = context;
+    await this.lock.run(guildId, async () => {
+      const track = this.history.get(guildId)?.pop();
+      if (!track) {
+        throw new MusicBotError("NO_PREVIOUS_TRACK");
       }
 
-      const upcoming = state.upcomingTracks[0] ?? null;
-      state.repeatMode = "off";
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
-      this.suppressedTrackEndGuilds.add(guildId);
-      await this.audioBackend.stop(guildId);
-      await this.advanceQueue(guildId);
-      return upcoming;
+      const state = await this.connect(context);
+      this.clearFailureTimer(guildId);
+      if (state.repeatMode === "track") {
+        state.repeatMode = "off";
+      }
+      // With the whole queue on repeat, the track is already waiting at the end.
+      if (state.repeatMode === "queue" && state.upcomingTracks.at(-1)?.trackId === track.trackId) {
+        this.playlistLoads.onRemoved(guildId, state.upcomingTracks.length - 1);
+        state.upcomingTracks.pop();
+      }
+      if (state.currentTrack) {
+        state.upcomingTracks.unshift(state.currentTrack);
+        this.playlistLoads.onAddedToFront(guildId, 1);
+      }
+      state.currentTrack = track;
+      if (!(await this.startCurrent(state, true))) {
+        await this.finishQueue(state);
+      }
     });
+  }
+
+  async seek(guildId: string, positionMs: number): Promise<void> {
+    await this.lock.run(guildId, async () => {
+      const { currentTrack } = this.getQueue(guildId);
+      if (!currentTrack) {
+        throw new MusicBotError("QUEUE_EMPTY");
+      }
+      if (positionMs >= currentTrack.durationMs) {
+        throw new MusicBotError(currentTrack.durationMs > 0 ? "SEEK_TOO_FAR" : "SEEK_LIVE");
+      }
+      await this.player.seek(guildId, positionMs);
+    });
+  }
+
+  getVolume(guildId: string): number {
+    return this.settings.getVolume(guildId);
+  }
+
+  async setVolume(guildId: string, volume: number): Promise<number> {
+    return this.lock.run(guildId, async () => {
+      const value = Math.min(100, Math.max(0, Math.round(volume)));
+      if (this.player.hasConnection(guildId)) {
+        await this.player.setVolume(guildId, value);
+      }
+      this.settings.setVolume(guildId, value);
+      return value;
+    });
+  }
+
+  hasPrevious(guildId: string): boolean {
+    return (this.history.get(guildId)?.length ?? 0) > 0;
   }
 
   async togglePause(guildId: string): Promise<GuildQueueState> {
-    return this.runGuildOperation(guildId, async () => {
-      const state = await this.getQueue(guildId);
+    return this.lock.run(guildId, async () => {
+      const state = this.getQueue(guildId);
       if (!state.currentTrack) {
-        throw new MusicBotError("QUEUE_EMPTY", "現在再生中の曲はありません。");
+        throw new MusicBotError("QUEUE_EMPTY");
       }
-
-      if (state.isPaused) {
-        await this.audioBackend.resume(guildId);
-        state.isPaused = false;
-        state.isPlaying = true;
-      } else {
-        await this.audioBackend.pause(guildId);
-        state.isPaused = true;
-        state.isPlaying = false;
-      }
-
-      state.isStopped = false;
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
+      await this.player.setPaused(guildId, !state.isPaused);
+      state.isPaused = !state.isPaused;
+      this.queues.save(state);
       return state;
     });
   }
 
-  async resumeFromQueue(context: JoinContext): Promise<GuildQueueState> {
-    return this.runGuildOperation(context.guildId, async () => {
-      const state = await this.getQueue(context.guildId);
-      if (state.currentTrack) {
-        return state;
+  async resumeFromQueue(context: JoinContext): Promise<void> {
+    await this.lock.run(context.guildId, async () => {
+      if (this.player.hasConnection(context.guildId) && this.getQueue(context.guildId).currentTrack) {
+        return;
       }
 
-      const nextTrack = state.upcomingTracks.shift() ?? null;
-      if (!nextTrack) {
-        throw new MusicBotError("QUEUE_EMPTY", "再開できる曲がありません。");
+      const state = await this.connect(context);
+      state.currentTrack = this.takeNext(state);
+      if (!state.currentTrack || !(await this.startCurrent(state, true))) {
+        throw new MusicBotError("QUEUE_EMPTY");
       }
-      this.consumePlaylistInsertSlot(context.guildId);
-
-      state.voiceChannelId = context.voiceChannelId;
-      state.textChannelId = context.textChannelId;
-      state.currentTrack = nextTrack;
-      state.isPlaying = true;
-      state.isPaused = false;
-      state.isStopped = false;
-      state.updatedAt = Date.now();
-
-      if (!this.audioBackend.hasConnection(context.guildId)) {
-        await this.audioBackend.join({
-          guildId: context.guildId,
-          voiceChannelId: context.voiceChannelId,
-          textChannelId: context.textChannelId,
-          shardId: context.shardId
-        });
-      }
-
-      const startedTrack = await this.startPlaybackFromCurrent(context.guildId, state, true);
-      if (!startedTrack) {
-        throw new MusicBotError("QUEUE_EMPTY", "再開できる曲がありません。");
-      }
-      return state;
     });
   }
 
   async stop(guildId: string): Promise<void> {
-    await this.runGuildOperation(guildId, async () => {
-      this.logger.info({ guildId }, "Stopping playback and clearing queue");
-      this.cancelPlaylistLoads(guildId);
-      this.clearTrackFailureRecovery(guildId);
-      const state = await this.getQueue(guildId);
+    await this.lock.run(guildId, async () => {
+      this.resetPlayback(guildId);
+      const state = this.getQueue(guildId);
       if (state.currentTrack) {
-        this.suppressedTrackEndGuilds.add(guildId);
-        await this.audioBackend.stop(guildId);
+        await this.stopPlayer(guildId);
       }
-
-      state.currentTrack = null;
-      state.upcomingTracks = [];
-      state.isPlaying = false;
-      state.isPaused = false;
-      state.isStopped = true;
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
+      this.queues.save({ ...state, currentTrack: null, upcomingTracks: [], isPaused: false });
+      this.emit("queueEnded", guildId);
     });
   }
 
+  /** Leaves the voice channel and forgets the queue. */
   async leave(guildId: string): Promise<void> {
-    await this.runGuildOperation(guildId, async () => {
-      this.logger.info({ guildId }, "Leaving voice channel and clearing queue");
-      this.cancelPlaylistLoads(guildId);
-      this.clearTrackFailureRecovery(guildId);
-      this.suppressedVoiceDisconnectGuilds.add(guildId);
-      await this.audioBackend.leave(guildId);
-      await this.queueRepository.deleteQueue(guildId);
+    await this.lock.run(guildId, async () => {
+      this.resetPlayback(guildId);
+      await this.player.leave(guildId);
+      this.queues.delete(guildId);
+      this.history.delete(guildId);
     });
   }
 
+  /** Leaves the voice channel. The queue stays, starting with the track that was playing. */
   async disconnectKeepingQueue(guildId: string): Promise<GuildQueueState> {
-    return this.runGuildOperation(guildId, async () => {
-      this.logger.info({ guildId }, "Leaving voice channel and keeping queue");
-      this.cancelPlaylistLoads(guildId);
-      this.clearTrackFailureRecovery(guildId);
-      this.suppressedVoiceDisconnectGuilds.add(guildId);
-      await this.audioBackend.leave(guildId);
-      const state = await this.getQueue(guildId);
-      return this.normalizeDisconnectedState(state);
-    });
-  }
-
-  async resume(guildId: string, shardId: number): Promise<void> {
-    await this.runGuildOperation(guildId, async () => {
-      const state = await this.getQueue(guildId);
-      if (!state.voiceChannelId || !state.textChannelId) {
-        return;
+    return this.lock.run(guildId, async () => {
+      if (this.player.hasConnection(guildId)) {
+        await this.player.leave(guildId).catch((error) => {
+          this.logger.warn({ err: error, guildId }, "Failed to leave the voice channel");
+        });
       }
+      return this.shelveQueue(guildId);
+    });
+  }
 
-      await this.audioBackend.join({
-        guildId,
-        voiceChannelId: state.voiceChannelId,
-        textChannelId: state.textChannelId,
-        shardId
-      });
-
-      if (state.currentTrack) {
-        await this.startPlaybackFromCurrent(guildId, state, true);
+  /** The track id guards against removing another track when the queue has moved on. */
+  async removeUpcoming(guildId: string, index: number, trackId: string): Promise<QueueTrack> {
+    return this.lock.run(guildId, async () => {
+      const state = this.getQueue(guildId);
+      const track = state.upcomingTracks[index];
+      if (track?.trackId !== trackId) {
+        throw new MusicBotError("QUEUE_INDEX_INVALID");
       }
+      state.upcomingTracks.splice(index, 1);
+      this.playlistLoads.onRemoved(guildId, index);
+      this.queues.save(state);
+      return track;
     });
   }
 
-  async normalizeRecoveredQueue(guildId: string): Promise<GuildQueueState> {
-    return this.runGuildOperation(guildId, async () => {
-      const state = await this.getQueue(guildId);
-      return this.normalizeDisconnectedState(state);
-    });
-  }
-
-  async getQueue(guildId: string): Promise<GuildQueueState> {
-    return loadOrCreateQueueState(this.queueRepository, guildId);
-  }
-
-  async getQueueView(guildId: string): Promise<QueueView> {
-    const state = await this.getQueue(guildId);
-    return {
-      currentTrack: state.currentTrack,
-      upcomingTracks: state.upcomingTracks,
-      totalCount: (state.currentTrack ? 1 : 0) + state.upcomingTracks.length
-    };
-  }
-
-  getPlaybackPosition(guildId: string): number {
-    return this.audioBackend.getPlaybackPosition(guildId);
-  }
-
-  async removeUpcomingTrack(guildId: string, queueIndex: number): Promise<QueueTrack> {
-    return this.runGuildOperation(guildId, async () => {
-      const state = await this.getQueue(guildId);
-      if (queueIndex < 0 || queueIndex >= state.upcomingTracks.length) {
-        throw new MusicBotError("QUEUE_INDEX_INVALID", "削除対象の曲が見つかりません。");
+  async moveToFront(guildId: string, index: number, trackId: string): Promise<QueueTrack> {
+    return this.lock.run(guildId, async () => {
+      const state = this.getQueue(guildId);
+      const track = state.upcomingTracks[index];
+      if (track?.trackId !== trackId) {
+        throw new MusicBotError("QUEUE_INDEX_INVALID");
       }
-
-      const [removedTrack] = state.upcomingTracks.splice(queueIndex, 1);
-      this.adjustPlaylistInsertIndexAfterRemoval(guildId, queueIndex);
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
-      return removedTrack;
+      state.upcomingTracks.splice(index, 1);
+      this.playlistLoads.onRemoved(guildId, index);
+      state.upcomingTracks.unshift(track);
+      this.playlistLoads.onAddedToFront(guildId, 1);
+      this.queues.save(state);
+      this.prefetch(state);
+      return track;
     });
   }
 
-  async toggleRepeat(guildId: string): Promise<GuildQueueState> {
-    return this.runGuildOperation(guildId, async () => {
-      const state = await this.getQueue(guildId);
-      state.repeatMode = state.repeatMode === "track" ? "off" : "track";
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
+  /** Off, then the current track, then the whole queue. */
+  async cycleRepeat(guildId: string): Promise<GuildQueueState> {
+    return this.lock.run(guildId, async () => {
+      const state = this.getQueue(guildId);
+      state.repeatMode = NEXT_REPEAT_MODE[state.repeatMode];
+      this.queues.save(state);
       return state;
     });
   }
 
-  async shuffleUpcoming(guildId: string): Promise<GuildQueueState> {
-    return this.runGuildOperation(guildId, async () => {
-      const state = await this.getQueue(guildId);
-      if (state.upcomingTracks.length < 2) {
-        return state;
+  async shuffle(guildId: string): Promise<GuildQueueState> {
+    return this.lock.run(guildId, async () => {
+      const state = this.getQueue(guildId);
+      if (state.upcomingTracks.length > 1) {
+        shuffleInPlace(state.upcomingTracks);
+        this.playlistLoads.moveToEnd(guildId, state.upcomingTracks.length);
+        this.queues.save(state);
+        this.prefetch(state);
       }
-
-      this.cancelPlaylistLoads(guildId);
-      state.upcomingTracks = shuffle(state.upcomingTracks);
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
       return state;
     });
   }
 
-  async setControlMessageId(guildId: string, messageId: string | null): Promise<void> {
-    await this.runGuildOperation(guildId, async () => {
-      const state = await loadOrCreateQueueState(this.queueRepository, guildId);
-      state.controlMessageId = messageId;
-      state.updatedAt = Date.now();
-      await this.queueRepository.saveQueue(state);
+  async setControlMessage(guildId: string, channelId: string | null, messageId: string | null): Promise<void> {
+    await this.lock.run(guildId, async () => {
+      this.queues.save({ ...this.getQueue(guildId), controlChannelId: channelId, controlMessageId: messageId });
     });
   }
 
-  async recoverQueues(): Promise<GuildQueueState[]> {
-    return this.queueRepository.listRecoverableQueues();
-  }
+  private async enqueue(
+    context: JoinContext,
+    resolved: ResolvedTrack[],
+    requestedBy: string,
+    position: QueuePosition,
+    onQueued?: (load: PlaylistLoad) => boolean
+  ): Promise<EnqueueResult> {
+    const { guildId } = context;
+    return this.lock.run(guildId, async () => {
+      const state = await this.connect(context);
+      const [first, ...rest] = resolved.map((track) => this.tracks.toQueueTrack(track, requestedBy));
+      if (!first) {
+        throw new MusicBotError("TRACK_NOT_FOUND");
+      }
 
-  async disconnectAllVoiceConnections(): Promise<void> {
-    const guildIds = this.audioBackend.getConnectedGuildIds();
-    await Promise.all(
-      guildIds.map(async (guildId) => {
-        try {
-          this.suppressedVoiceDisconnectGuilds.add(guildId);
-          await this.audioBackend.leave(guildId);
-        } catch (error) {
-          this.logger.warn({ err: error, guildId }, "Failed to leave voice channel during shutdown");
+      const startedPlayback = !state.currentTrack;
+      if (startedPlayback) {
+        state.currentTrack = first;
+      }
+      const waiting = startedPlayback ? rest : [first, ...rest];
+      // Tracks left from an earlier session play after the new ones.
+      const toFront = startedPlayback || position === "next";
+      if (toFront) {
+        state.upcomingTracks.unshift(...waiting);
+        this.playlistLoads.onAddedToFront(guildId, waiting.length);
+      } else {
+        state.upcomingTracks.push(...waiting);
+      }
+
+      const load = this.playlistLoads.start(guildId, toFront ? waiting.length : state.upcomingTracks.length);
+      try {
+        if (!startedPlayback) {
+          this.queues.save(state);
+          this.prefetch(state);
+        } else if (!(await this.startCurrent(state, rest.length > 0))) {
+          throw new MusicBotError("PLAYLIST_NOT_FOUND", "no playable track");
         }
-      })
-    );
-  }
-
-  async prepareForShutdown(): Promise<GuildQueueState[]> {
-    const states = await this.recoverQueues();
-    const normalizedStates: GuildQueueState[] = [];
-
-    for (const state of states) {
-      if (!state.currentTrack && !state.voiceChannelId && !state.isPlaying && !state.isPaused) {
-        continue;
+      } catch (error) {
+        this.playlistLoads.finish(guildId, load);
+        throw error;
       }
 
-      normalizedStates.push(await this.normalizeDisconnectedState(state));
-    }
-
-    return normalizedStates;
+      if (!onQueued?.(load)) {
+        this.playlistLoads.finish(guildId, load);
+      }
+      return { track: first, trackCount: resolved.length, startedPlayback };
+    });
   }
 
-  private async advanceQueue(guildId: string): Promise<void> {
-    const state = await this.getQueue(guildId);
-    if (!state.currentTrack) {
-      this.clearTrackFailureAttempt(guildId);
-      return;
-    }
-
-    if (state.repeatMode === "track") {
-      const repeatedTrack = await this.startPlaybackFromCurrent(guildId, state, false);
-      if (!repeatedTrack) {
-        throw new MusicBotError("TRACK_RESOLVE_FAILED", "曲情報の取得に失敗しました。");
+  private async loadPlaylistRest(
+    guildId: string,
+    load: PlaylistLoad,
+    url: string,
+    requestedBy: string,
+    firstOffset: number
+  ): Promise<void> {
+    try {
+      let offset: number | undefined = firstOffset;
+      while (offset !== undefined && this.playlistLoads.isActive(guildId, load)) {
+        const page = await this.tracks.playlistPage(url, offset, NEXT_PLAYLIST_PAGE);
+        await this.lock.run(guildId, async () => {
+          if (!this.playlistLoads.isActive(guildId, load)) {
+            return;
+          }
+          const state = this.getQueue(guildId);
+          const tracks = page.tracks.map((track) => this.tracks.toQueueTrack(track, requestedBy));
+          state.upcomingTracks.splice(load.insertIndex, 0, ...tracks);
+          this.playlistLoads.onInserted(guildId, load, tracks.length);
+          this.queues.save(state);
+          this.prefetch(state);
+        });
+        offset = page.nextOffset;
       }
-      return;
+    } catch (error) {
+      this.logger.warn({ err: error, guildId, url }, "Could not load the rest of a playlist");
+    } finally {
+      this.playlistLoads.finish(guildId, load);
     }
+  }
 
-    const nextTrack = state.upcomingTracks.shift() ?? null;
-    if (nextTrack) {
-      this.consumePlaylistInsertSlot(guildId);
+  private async connect(context: JoinContext): Promise<GuildQueueState> {
+    const { guildId, voiceChannelId, textChannelId, shardId } = context;
+    if (!this.player.hasConnection(guildId)) {
+      this.shelveQueue(guildId);
+      await this.player.join({ guildId, voiceChannelId, shardId });
+      await this.player.setVolume(guildId, this.settings.getVolume(guildId));
     }
-    state.currentTrack = nextTrack;
-    state.isPlaying = nextTrack !== null;
-    state.isPaused = false;
-    state.isStopped = nextTrack === null;
-    state.updatedAt = Date.now();
+    return { ...this.getQueue(guildId), voiceChannelId, textChannelId };
+  }
 
-    if (nextTrack) {
-      this.logger.info({ guildId, trackTitle: nextTrack.title }, "Advancing to next track");
-      const startedTrack = await this.startPlaybackFromCurrent(guildId, state, true);
-      if (startedTrack) {
-        this.emit("trackAdvanced", guildId);
+  private async advance(state: GuildQueueState, { failed = false } = {}): Promise<void> {
+    const { guildId } = state;
+    this.clearFailureTimer(guildId);
+
+    if (state.repeatMode === "track" && state.currentTrack) {
+      try {
+        await this.startCurrent(state, false);
         return;
+      } catch (error) {
+        this.logger.warn({ err: error, guildId }, "Could not repeat the track, moving on");
+        state.repeatMode = "off";
       }
-    } else {
-      await this.queueRepository.saveQueue(state);
     }
 
-    if (state.currentTrack) {
+    if (state.currentTrack && !failed) {
+      this.remember(guildId, state.currentTrack);
+      if (state.repeatMode === "queue") {
+        state.upcomingTracks.push(state.currentTrack);
+      }
+    }
+    state.currentTrack = this.takeNext(state);
+    if (state.currentTrack && (await this.startCurrent(state, true))) {
       this.emit("trackAdvanced", guildId);
       return;
     }
+    await this.finishQueue(state);
+  }
 
-    this.suppressedTrackEndGuilds.add(guildId);
-    await this.audioBackend.stop(guildId).catch((error) => {
-      this.logger.warn({ err: error, guildId }, "Failed to clear player after queue end");
+  private async finishQueue(state: GuildQueueState): Promise<void> {
+    const { guildId } = state;
+    state.currentTrack = null;
+    state.isPaused = false;
+    this.queues.save(state);
+    await this.stopPlayer(guildId).catch((error) => {
+      this.logger.warn({ err: error, guildId }, "Failed to clear the player after the queue ended");
     });
-    this.logger.info({ guildId }, "Queue finished, switching to idle control state");
-    this.clearTrackFailureAttempt(guildId);
     this.emit("queueEnded", guildId);
   }
 
-  private async handleVoiceDisconnected(guildId: string): Promise<void> {
-    this.clearTrackFailureRecovery(guildId);
-    const state = await this.getQueue(guildId);
-    await this.normalizeDisconnectedState(state);
-  }
-
-  private async scheduleTrackFailureRecovery(guildId: string): Promise<void> {
-    const state = await this.getQueue(guildId);
-    const failedTrackId = state.currentTrack?.trackId;
-    if (!failedTrackId) {
-      return;
-    }
-
-    this.clearTrackFailureRecovery(guildId);
-    const timer = setTimeout(() => {
-      void this.runGuildOperation(guildId, () => this.recoverFromTrackFailure(guildId, failedTrackId)).catch(
-        (error) => {
-          this.logger.error({ err: error, guildId }, "Failed to recover from track failure");
-        }
-      );
-    }, 1500);
-    this.trackFailureRecoveryTimers.set(guildId, timer);
-  }
-
-  private async recoverFromTrackFailure(guildId: string, failedTrackId: string): Promise<void> {
-    this.clearTrackFailureRecovery(guildId);
-    const state = await this.getQueue(guildId);
-    if (!state.currentTrack || state.currentTrack.trackId !== failedTrackId) {
-      return;
-    }
-
-    this.logger.warn({ guildId, trackTitle: state.currentTrack.title }, "Recovering from track failure");
-    state.repeatMode = "off";
-    state.updatedAt = Date.now();
-    await this.queueRepository.saveQueue(state);
-
-    this.suppressedTrackEndGuilds.add(guildId);
-    await this.audioBackend.stop(guildId).catch((error) => {
-      this.logger.warn({ err: error, guildId }, "Failed to stop failed track during recovery");
-    });
-
-    if (this.prepareTrackPlaybackRetry(guildId, state, state.currentTrack)) {
-      await this.queueRepository.saveQueue(state);
+  /** Starts the current track, with one retry. Returns false when every remaining track failed. */
+  private async startCurrent(state: GuildQueueState, skipOnFailure: boolean): Promise<boolean> {
+    const { guildId } = state;
+    while (state.currentTrack) {
+      const track = state.currentTrack;
       try {
-        const restartedTrack = await this.startPlaybackFromCurrent(guildId, state, false);
-        if (restartedTrack) {
+        const playable = await this.tracks.getPlayable(track);
+        this.nextPlaybackId(guildId);
+        await this.player.play(guildId, playable);
+        state.currentTrack = playable;
+        state.isPaused = false;
+        this.queues.save(state);
+        this.recordPlay(playable);
+        this.prefetch(state);
+        this.logger.info({ guildId, trackTitle: playable.title }, "Playing track");
+        return true;
+      } catch (error) {
+        if (this.markRetried(guildId, track)) {
+          state.currentTrack = this.tracks.refresh(track);
+          continue;
+        }
+        this.retriedTracks.delete(guildId);
+        if (!skipOnFailure) {
+          throw error;
+        }
+        this.logger.warn({ err: error, guildId, trackTitle: track.title }, "Skipping unplayable track");
+        this.emit("trackUnplayable", guildId, track);
+        state.currentTrack = this.takeNext(state);
+      }
+    }
+    return false;
+  }
+
+  private onTrackEnd(guildId: string): void {
+    const playbackId = this.playbackIds.get(guildId);
+    this.runInBackground(guildId, "advance the queue", async () => {
+      const state = this.getQueue(guildId);
+      if (state.currentTrack && this.playbackIds.get(guildId) === playbackId) {
+        this.retriedTracks.delete(guildId);
+        await this.advance(state);
+      }
+    });
+  }
+
+  private onTrackFailed(guildId: string): void {
+    const playbackId = this.playbackIds.get(guildId);
+    this.clearFailureTimer(guildId);
+    const timer = setTimeout(() => {
+      this.runInBackground(guildId, "recover from a failed track", async () => {
+        const state = this.getQueue(guildId);
+        const track = state.currentTrack;
+        if (!track || this.playbackIds.get(guildId) !== playbackId) {
           return;
         }
-      } catch (error) {
-        this.logger.warn({ err: error, guildId, trackTitle: state.currentTrack?.title }, "Track retry failed after recovery");
-      }
-    }
 
-    this.clearTrackFailureAttempt(guildId);
-    await this.advanceQueue(guildId);
+        if (this.markRetried(guildId, track)) {
+          state.currentTrack = this.tracks.refresh(track);
+          try {
+            await this.startCurrent(state, false);
+            return;
+          } catch (error) {
+            this.logger.warn({ err: error, guildId, trackTitle: track.title }, "Retry of a failed track did not work");
+          }
+        }
+        this.retriedTracks.delete(guildId);
+        this.emit("trackUnplayable", guildId, track);
+        if (state.repeatMode === "track") {
+          state.repeatMode = "off";
+        }
+        await this.advance(state, { failed: true });
+      });
+    }, FAILURE_RETRY_DELAY_MS);
+    this.failureTimers.set(guildId, timer);
   }
 
-  private async runGuildOperation<T>(guildId: string, action: () => Promise<T>): Promise<T> {
-    const previous = this.guildOperations.get(guildId) ?? Promise.resolve();
-    let release!: () => void;
-    const current = new Promise<void>((resolve) => {
-      release = resolve;
+  private onVoiceDisconnected(guildId: string): void {
+    this.runInBackground(guildId, "keep the queue after a disconnect", async () => {
+      if (!this.player.hasConnection(guildId)) {
+        this.shelveQueue(guildId);
+        this.emit("disconnected", guildId);
+      }
     });
-    const chain = previous.then(() => current);
-    this.guildOperations.set(guildId, chain);
-
-    await previous;
-    try {
-      return await action();
-    } finally {
-      release();
-      if (this.guildOperations.get(guildId) === chain) {
-        this.guildOperations.delete(guildId);
-      }
-    }
   }
 
-  private clearTrackFailureRecovery(guildId: string): void {
-    const timer = this.trackFailureRecoveryTimers.get(guildId);
-    if (!timer) {
-      return;
-    }
-
-    clearTimeout(timer);
-    this.trackFailureRecoveryTimers.delete(guildId);
-  }
-
-  private async normalizeDisconnectedState(state: GuildQueueState): Promise<GuildQueueState> {
-    this.cancelPlaylistLoads(state.guildId);
-    this.clearTrackFailureAttempt(state.guildId);
+  private shelveQueue(guildId: string): GuildQueueState {
+    this.resetPlayback(guildId);
+    const state = this.getQueue(guildId);
     if (state.currentTrack) {
       state.upcomingTracks.unshift(state.currentTrack);
       state.currentTrack = null;
     }
-
     state.voiceChannelId = null;
-    state.isPlaying = false;
     state.isPaused = false;
-    state.isStopped = true;
-    state.updatedAt = Date.now();
-    await this.queueRepository.saveQueue(state);
+    this.queues.save(state);
     return state;
   }
 
-  private async enqueueResolved(
-    context: JoinContext,
-    state: GuildQueueState,
-    selectedTrack: ResolvedTrack,
-    requestedBy: string
-  ): Promise<QueueTrack> {
-    const queueTrack = createQueueTrack(selectedTrack, requestedBy);
-
-    if (!state.currentTrack) {
-      state.currentTrack = queueTrack;
-      state.isPlaying = true;
-      state.isPaused = false;
-      state.isStopped = false;
-      this.logger.info({ guildId: context.guildId, trackTitle: queueTrack.title }, "Playing track immediately");
-      const startedTrack = await this.startPlaybackFromCurrent(context.guildId, state, false);
-      if (!startedTrack) {
-        throw new MusicBotError("TRACK_RESOLVE_FAILED", "曲情報の取得に失敗しました。");
-      }
-      return startedTrack;
-    } else {
-      this.logger.info({ guildId: context.guildId, trackTitle: queueTrack.title }, "Appending track to queue");
-      state.upcomingTracks.push(queueTrack);
-    }
-
-    state.updatedAt = Date.now();
-    await this.queueRepository.saveQueue(state);
-    if (state.currentTrack) {
-      this.prefetchQueueTracks(state);
-    }
-    return queueTrack;
+  private resetPlayback(guildId: string): void {
+    this.playlistLoads.cancelAll(guildId);
+    this.clearFailureTimer(guildId);
+    this.retriedTracks.delete(guildId);
+    this.nextPlaybackId(guildId);
   }
 
-  private startJoinIfNeeded(context: JoinContext, logMessage: string): Promise<void> {
-    if (this.audioBackend.hasConnection(context.guildId)) {
-      return Promise.resolve();
-    }
-
-    this.logger.info({ guildId: context.guildId }, logMessage);
-    return this.audioBackend.join({
-      guildId: context.guildId,
-      voiceChannelId: context.voiceChannelId,
-      textChannelId: context.textChannelId,
-      shardId: context.shardId
-    });
+  private async stopPlayer(guildId: string): Promise<void> {
+    this.nextPlaybackId(guildId);
+    await this.player.stop(guildId);
   }
 
-  private async startPlaybackFromCurrent(
-    guildId: string,
-    state: GuildQueueState,
-    allowSkipOnFailure: boolean
-  ): Promise<QueueTrack | null> {
-    while (state.currentTrack) {
-      const requestedTrack = state.currentTrack;
-      try {
-        const playableTrack = await this.ensurePlayableTrack(requestedTrack);
-        state.currentTrack = playableTrack;
-        state.isPlaying = true;
-        state.isPaused = false;
-        state.isStopped = false;
-        state.updatedAt = Date.now();
-        await this.audioBackend.play(guildId, getPlaybackTarget(playableTrack));
-        await this.botStatsService.recordTrackPlay(playableTrack.trackId);
-        await this.queueRepository.saveQueue(state);
-        if (this.trackFailureAttempts.get(guildId)?.trackId !== playableTrack.trackId) {
-          this.clearTrackFailureAttempt(guildId);
-        }
-        this.prefetchQueueTracks(state);
-        return playableTrack;
-      } catch (error) {
-        if (allowSkipOnFailure && this.prepareTrackPlaybackRetry(guildId, state, requestedTrack)) {
-          continue;
-        }
-
-        if (!allowSkipOnFailure) {
-          throw error instanceof MusicBotError
-            ? error
-            : new MusicBotError("TRACK_RESOLVE_FAILED", "曲情報の取得に失敗しました。");
-        }
-
-        this.logger.warn(
-          { err: error, guildId, trackTitle: requestedTrack.title },
-          "Skipping unplayable track before playback"
-        );
-        this.clearTrackFailureAttempt(guildId);
-        state.currentTrack = state.upcomingTracks.shift() ?? null;
-      }
-    }
-
-    this.clearTrackFailureAttempt(guildId);
-    state.isPlaying = false;
-    state.isPaused = false;
-    state.isStopped = true;
-    state.updatedAt = Date.now();
-    await this.queueRepository.saveQueue(state);
-    return null;
+  private remember(guildId: string, track: QueueTrack): void {
+    const played = this.history.get(guildId) ?? [];
+    played.push(track);
+    this.history.set(guildId, played.slice(-MAX_HISTORY));
   }
 
-  private async ensurePlayableTrack(track: QueueTrack): Promise<QueueTrack> {
-    if (track.encodedTrack || track.playbackIdentifier) {
-      this.cachePlayableTrack(track);
-      return track;
+  private takeNext(state: GuildQueueState): QueueTrack | null {
+    const next = state.upcomingTracks.shift() ?? null;
+    if (next) {
+      this.playlistLoads.onRemoved(state.guildId, 0);
     }
-
-    return this.resolvePlayableTrack(track);
+    return next;
   }
 
-  private async resolvePlayableTrack(track: QueueTrack): Promise<QueueTrack> {
-    const cached = this.getCachedPlayableTrack(track);
-    if (cached) {
-      return cached;
-    }
+  private prefetch(state: GuildQueueState): void {
+    this.tracks.prefetch(state.upcomingTracks.slice(0, PREFETCH_COUNT));
+  }
 
-    const cacheKey = track.url;
-    const inFlight = this.playableTrackInflight.get(cacheKey);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const resolutionPromise = (async () => {
-      const resolved = await this.audioBackend.resolve(track.url);
-      const playableTrack = resolved[0];
-      if (!playableTrack) {
-        throw new MusicBotError("TRACK_RESOLVE_FAILED", "曲情報の取得に失敗しました。");
-      }
-
-      const mergedTrack: QueueTrack = {
-        ...track,
-        trackId: playableTrack.trackId,
-        durationMs: playableTrack.durationMs || track.durationMs,
-        artworkUrl: playableTrack.artworkUrl ?? track.artworkUrl,
-        encodedTrack: playableTrack.encodedTrack,
-        playbackIdentifier: playableTrack.playbackIdentifier
-      };
-      this.cachePlayableTrack(mergedTrack);
-      return mergedTrack;
-    })();
-
-    this.playableTrackInflight.set(cacheKey, resolutionPromise);
+  private recordPlay(track: QueueTrack): void {
     try {
-      return await resolutionPromise;
-    } finally {
-      if (this.playableTrackInflight.get(cacheKey) === resolutionPromise) {
-        this.playableTrackInflight.delete(cacheKey);
-      }
+      this.stats.recordPlay(track.trackId);
+    } catch (error) {
+      this.logger.warn({ err: error }, "Failed to record a play");
     }
   }
 
-  private prefetchQueueTracks(state: GuildQueueState): void {
-    const candidates = state.upcomingTracks.slice(0, PLAYBACK_PREFETCH_COUNT);
-    for (const track of candidates) {
-      if (track.encodedTrack || track.playbackIdentifier || this.hasUsablePlayableTrack(track)) {
-        continue;
-      }
-
-      void this.resolvePlayableTrack(track).catch((error) => {
-        this.logger.debug({ err: error, trackTitle: track.title, trackUrl: track.url }, "Track prefetch failed");
-      });
-    }
-  }
-
-  private hasUsablePlayableTrack(track: QueueTrack): boolean {
-    if (this.playableTrackInflight.has(track.url)) {
-      return true;
-    }
-
-    const cached = this.playableTrackCache.get(track.url);
-    if (!cached) {
+  /** Returns true the first time a track fails. */
+  private markRetried(guildId: string, track: QueueTrack): boolean {
+    if (this.retriedTracks.get(guildId) === track.trackId) {
       return false;
     }
-
-    if (cached.expiresAt <= Date.now()) {
-      this.playableTrackCache.delete(track.url);
-      return false;
-    }
-
+    this.retriedTracks.set(guildId, track.trackId);
     return true;
   }
 
-  private getCachedPlayableTrack(track: QueueTrack): QueueTrack | null {
-    const cached = this.playableTrackCache.get(track.url);
-    if (!cached) {
-      return null;
-    }
-
-    if (cached.expiresAt <= Date.now()) {
-      this.playableTrackCache.delete(track.url);
-      return null;
-    }
-
-    return {
-      ...track,
-      trackId: cached.track.trackId,
-      durationMs: cached.track.durationMs || track.durationMs,
-      artworkUrl: cached.track.artworkUrl ?? track.artworkUrl,
-      encodedTrack: cached.track.encodedTrack,
-      playbackIdentifier: cached.track.playbackIdentifier
-    };
+  private nextPlaybackId(guildId: string): void {
+    this.playbackIds.set(guildId, (this.playbackIds.get(guildId) ?? 0) + 1);
   }
 
-  private cachePlayableTrack(track: QueueTrack): void {
-    if (!track.encodedTrack && !track.playbackIdentifier) {
-      return;
-    }
+  private clearFailureTimer(guildId: string): void {
+    clearTimeout(this.failureTimers.get(guildId));
+    this.failureTimers.delete(guildId);
+  }
 
-    this.playableTrackCache.set(track.url, {
-      track,
-      expiresAt: Date.now() + PLAYABLE_TRACK_CACHE_TTL_MS
+  private runInBackground(guildId: string, purpose: string, action: () => Promise<void>): void {
+    void this.lock.run(guildId, action).catch((error) => {
+      this.logger.error({ err: error, guildId }, `Failed to ${purpose}`);
     });
-  }
-
-  private prepareTrackPlaybackRetry(guildId: string, state: GuildQueueState, track: QueueTrack): boolean {
-    const existing = this.trackFailureAttempts.get(guildId);
-    const attempts = existing?.trackId === track.trackId ? existing.attempts : 0;
-    if (attempts >= TRACK_FAILURE_RETRY_LIMIT) {
-      return false;
-    }
-
-    this.trackFailureAttempts.set(guildId, { trackId: track.trackId, attempts: attempts + 1 });
-    this.invalidatePlayableTrack(track);
-    state.currentTrack = {
-      ...track,
-      encodedTrack: undefined,
-      playbackIdentifier: undefined
-    };
-    state.updatedAt = Date.now();
-    this.logger.warn(
-      { guildId, trackTitle: track.title, attempt: attempts + 1 },
-      "Retrying failed track playback with a fresh resolve"
-    );
-    return true;
-  }
-
-  private clearTrackFailureAttempt(guildId: string, trackId?: string): void {
-    const existing = this.trackFailureAttempts.get(guildId);
-    if (!existing) {
-      return;
-    }
-
-    if (trackId && existing.trackId !== trackId) {
-      return;
-    }
-
-    this.trackFailureAttempts.delete(guildId);
-  }
-
-  private invalidatePlayableTrack(track: QueueTrack): void {
-    this.playableTrackCache.delete(track.url);
-    this.playableTrackInflight.delete(track.url);
-  }
-
-  private async resolveQuery(query: string): Promise<ResolvedTrack[]> {
-    const cached = this.getCachedResolvedQuery(query);
-    if (cached) {
-      return cached;
-    }
-
-    const inflight = this.resolvedQueryInflight.get(query);
-    if (inflight) {
-      return inflight;
-    }
-
-    const resolutionPromise = this.audioBackend.resolve(query).then((tracks) => {
-      this.cacheResolvedQuery(query, tracks);
-      return cloneResolvedTracks(tracks);
-    });
-
-    this.resolvedQueryInflight.set(query, resolutionPromise);
-    try {
-      return await resolutionPromise;
-    } finally {
-      if (this.resolvedQueryInflight.get(query) === resolutionPromise) {
-        this.resolvedQueryInflight.delete(query);
-      }
-    }
-  }
-
-  private getCachedResolvedQuery(query: string): ResolvedTrack[] | null {
-    const cached = this.resolvedQueryCache.get(query);
-    if (!cached) {
-      return null;
-    }
-
-    if (cached.expiresAt <= Date.now()) {
-      this.resolvedQueryCache.delete(query);
-      return null;
-    }
-
-    return cloneResolvedTracks(cached.tracks);
-  }
-
-  private cacheResolvedQuery(query: string, tracks: ResolvedTrack[]): void {
-    this.resolvedQueryCache.set(query, {
-      tracks: cloneResolvedTracks(tracks),
-      expiresAt: Date.now() + RESOLVED_QUERY_CACHE_TTL_MS
-    });
-  }
-
-  private async resolveEntirePlaylist(query: string): Promise<{ tracks: ResolvedTrack[]; totalCount: number }> {
-    const aggregatedTracks: ResolvedTrack[] = [];
-    let offset = 0;
-    let totalCount = 0;
-
-    while (true) {
-      const page = await this.audioBackend.resolvePlaylist(query, { offset, limit: PLAYLIST_BACKGROUND_BATCH_SIZE });
-      aggregatedTracks.push(...page.tracks);
-      totalCount = page.totalCount;
-
-      if (page.nextOffset === undefined) {
-        break;
-      }
-
-      offset = page.nextOffset;
-    }
-
-    return { tracks: aggregatedTracks, totalCount: totalCount || aggregatedTracks.length };
-  }
-
-  private beginPlaylistLoad(guildId: string, insertIndex: number): number {
-    const generation = (this.playlistLoadGeneration.get(guildId) ?? 0) + 1;
-    this.playlistLoadGeneration.set(guildId, generation);
-    this.playlistLoadState.set(guildId, { generation, insertIndex });
-    return generation;
-  }
-
-  private clearPlaylistLoad(guildId: string): void {
-    this.playlistLoadState.delete(guildId);
-  }
-
-  private cancelPlaylistLoads(guildId: string): void {
-    this.playlistLoadGeneration.set(guildId, (this.playlistLoadGeneration.get(guildId) ?? 0) + 1);
-    this.playlistLoadState.delete(guildId);
-  }
-
-  private consumePlaylistInsertSlot(guildId: string): void {
-    const loader = this.playlistLoadState.get(guildId);
-    if (!loader || loader.insertIndex <= 0) {
-      return;
-    }
-
-    loader.insertIndex -= 1;
-  }
-
-  private adjustPlaylistInsertIndexAfterRemoval(guildId: string, queueIndex: number): void {
-    const loader = this.playlistLoadState.get(guildId);
-    if (!loader || queueIndex >= loader.insertIndex || loader.insertIndex <= 0) {
-      return;
-    }
-
-    loader.insertIndex -= 1;
-  }
-
-  private loadRemainingPlaylistTracks(
-    guildId: string,
-    query: string,
-    requestedBy: string,
-    initialOffset: number,
-    generation: number
-  ): void {
-    void this.loadRemainingPlaylistTracksInternal(guildId, query, requestedBy, initialOffset, generation).catch((error) => {
-      this.logger.warn({ err: error, guildId, query }, "Background playlist loading failed");
-    });
-  }
-
-  private async loadRemainingPlaylistTracksInternal(
-    guildId: string,
-    query: string,
-    requestedBy: string,
-    initialOffset: number,
-    generation: number
-  ): Promise<void> {
-    let offset: number | undefined = initialOffset;
-
-    while (offset !== undefined) {
-      if ((this.playlistLoadGeneration.get(guildId) ?? 0) !== generation) {
-        return;
-      }
-
-      const page = await this.audioBackend.resolvePlaylist(query, {
-        offset,
-        limit: PLAYLIST_BACKGROUND_BATCH_SIZE
-      });
-      if ((this.playlistLoadGeneration.get(guildId) ?? 0) !== generation) {
-        return;
-      }
-
-      if (page.tracks.length === 0) {
-        break;
-      }
-
-      const loader = this.playlistLoadState.get(guildId);
-      if (!loader || loader.generation !== generation) {
-        return;
-      }
-
-      const queuedTracks = page.tracks.map((track) => createQueueTrack(track, requestedBy));
-      await this.runGuildOperation(guildId, async () => {
-        const currentLoader = this.playlistLoadState.get(guildId);
-        if (!currentLoader || currentLoader.generation !== generation) {
-          return;
-        }
-
-        const state = await this.getQueue(guildId);
-        if ((this.playlistLoadGeneration.get(guildId) ?? 0) !== generation) {
-          return;
-        }
-
-        state.upcomingTracks.splice(currentLoader.insertIndex, 0, ...queuedTracks);
-        currentLoader.insertIndex += queuedTracks.length;
-        state.updatedAt = Date.now();
-        await this.queueRepository.saveQueue(state);
-        this.prefetchQueueTracks(state);
-      });
-      offset = page.nextOffset;
-    }
-
-    const loader = this.playlistLoadState.get(guildId);
-    if (loader?.generation === generation) {
-      this.playlistLoadState.delete(guildId);
-    }
   }
 }
 
-function shuffle<T>(items: T[]): T[] {
-  const shuffled = [...items];
-  for (let index = shuffled.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+function shuffleInPlace<T>(items: T[]): void {
+  for (let index = items.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [items[index], items[other]] = [items[other]!, items[index]!];
   }
-
-  return shuffled;
-}
-
-function getPlaybackTarget(track: QueueTrack): { encodedTrack?: string; playbackIdentifier?: string } {
-  return {
-    encodedTrack: track.encodedTrack,
-    playbackIdentifier: track.playbackIdentifier
-  };
-}
-
-function createQueueTrack(selectedTrack: ResolvedTrack, requestedBy: string): QueueTrack {
-  return {
-    trackId: selectedTrack.trackId,
-    title: selectedTrack.title,
-    url: selectedTrack.url,
-    durationMs: selectedTrack.durationMs,
-    artworkUrl: selectedTrack.artworkUrl,
-    requestedBy,
-    source: "youtube",
-    encodedTrack: selectedTrack.encodedTrack,
-    playbackIdentifier: selectedTrack.playbackIdentifier
-  };
-}
-
-const PLAYABLE_TRACK_CACHE_TTL_MS = 10 * 60 * 1000;
-const PLAYBACK_PREFETCH_COUNT = 3;
-const PLAYLIST_INITIAL_BATCH_SIZE = 25;
-const PLAYLIST_BACKGROUND_BATCH_SIZE = 50;
-const RESOLVED_QUERY_CACHE_TTL_MS = 5 * 60 * 1000;
-const TRACK_FAILURE_RETRY_LIMIT = 1;
-
-function cloneResolvedTracks(tracks: ResolvedTrack[]): ResolvedTrack[] {
-  return tracks.map((track) => ({ ...track }));
 }

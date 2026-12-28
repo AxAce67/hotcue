@@ -3,18 +3,24 @@ server:
 
 lavalink:
   plugins:
-    - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.0"
+    - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.2"
       snapshot: false
   server:
-    password: "youshallnotpass"
+    password: "${LAVALINK_PASSWORD}"
     sources:
       youtube: false
       bandcamp: false
       twitch: false
       vimeo: false
+      # Only needed for the streams of resolver-service. The bot itself passes on YouTube URLs only.
       http: true
       local: false
     nonAllocatingFrameBuffer: false
+    timeouts:
+      connectTimeoutMs: 5000
+      connectionRequestTimeoutMs: 5000
+      # A stream that goes through yt-dlp can need more than the default 3 seconds to start.
+      socketTimeoutMs: 15000
 
 plugins:
   youtube:

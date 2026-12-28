@@ -1,105 +1,129 @@
-import { ActivityType } from "discord.js";
+import { ActivityType, Client, GatewayIntentBits } from "discord.js";
+import pino from "pino";
+import { LavalinkBackend } from "./audio/lavalink-backend.js";
+import { ResolverClient } from "./audio/resolver-client.js";
+import { ResolverTrackSource } from "./audio/resolver-track-source.js";
+import { CommandHandler } from "./commands/command-handler.js";
 import { loadConfig } from "./config/env.js";
-import { createLogger } from "./utils/logger.js";
-import { createAppContainer } from "./app/container.js";
-import { registerInteractionHandler } from "./interactions/interaction-handler.js";
-import { registerMessageCreateHandler } from "./events/message-create.js";
-import { registerIdleDisconnectHandler } from "./events/idle-disconnect.js";
+import { registerIdleDisconnect } from "./events/idle-disconnect.js";
+import { registerInteractions } from "./events/interactions.js";
+import { registerMessages } from "./events/messages.js";
+import { sendStatus } from "./events/send-status.js";
+import { getMessages } from "./i18n/messages.js";
+import { MusicService } from "./queue/music-service.js";
+import { TrackResolver } from "./queue/track-resolver.js";
+import { createDatabase } from "./storage/database.js";
+import { QueueRepository } from "./storage/queue-repository.js";
+import { SettingsRepository } from "./storage/settings-repository.js";
+import { StatsRepository } from "./storage/stats-repository.js";
+import { ControlPanelService } from "./ui/control-panel-service.js";
+import { QueueViewer } from "./ui/queue-viewer.js";
+import { SearchPicker } from "./ui/search-picker.js";
+import { trackTitle } from "./utils/format.js";
 import { acquireSingleInstance } from "./utils/single-instance.js";
-import { buildStatusEmbed } from "./ui/status-embed.js";
+
+const PANEL_REFRESH_MS = 10_000;
+const FAILURE_NOTICE_INTERVAL_MS = 30_000;
 
 async function main(): Promise<void> {
-  const instanceLock = await acquireSingleInstance("music-bot");
   const config = loadConfig();
-  const logger = createLogger(config);
-  const { client, musicHandler, musicService, uiService, queueViewer, searchPicker, localizationService } = await createAppContainer(config, logger);
+  const logger = pino({ level: config.LOG_LEVEL });
+  const releaseLock = acquireSingleInstance("hotcue");
+  process.once("exit", releaseLock);
 
-  registerInteractionHandler(client, musicHandler, queueViewer, searchPicker, localizationService, logger);
-  registerMessageCreateHandler(client, config.BOT_PREFIX, musicHandler, localizationService, logger);
-  registerIdleDisconnectHandler(client, musicService, uiService, localizationService, logger);
-  uiService.startAutoRefresh(5000);
-  musicService.on("trackAdvanced", (guildId: string) => {
-    void uiService.bumpControlMessage(guildId).catch((error) => {
-      logger.warn({ err: error, guildId }, "Failed to bump control message after track advance");
-    });
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.MessageContent
+    ],
+    // Track titles come from outside and must not ping anyone.
+    allowedMentions: { parse: [] }
   });
-  musicService.on("queueEnded", (guildId: string) => {
-    void uiService.refreshControlMessage(guildId).catch((error) => {
-      logger.warn({ err: error, guildId }, "Failed to refresh control message after queue end");
-    });
+  client.on("error", (error) => logger.error({ err: error }, "Discord client error"));
+
+  const database = createDatabase(config.DATABASE_URL);
+  const queues = new QueueRepository(database);
+  const settings = new SettingsRepository(database);
+  const stats = new StatsRepository(database);
+
+  const lavalink = new LavalinkBackend(client, config, logger);
+  const source = config.RESOLVER_ENABLED
+    ? new ResolverTrackSource(new ResolverClient(config.RESOLVER_BASE_URL, config.RESOLVER_TIMEOUT_MS), lavalink)
+    : lavalink;
+  const music = new MusicService(queues, stats, settings, lavalink, new TrackResolver(source, logger), logger);
+  const panel = new ControlPanelService(client, music, settings, logger);
+  const queueViewer = new QueueViewer(music, panel, settings);
+  const searchPicker = new SearchPicker(music, panel, settings);
+  const commands = new CommandHandler(music, panel, queueViewer, searchPicker, settings, stats, config.BOT_PREFIX);
+
+  registerInteractions(client, commands, queueViewer, searchPicker, settings, logger);
+  registerMessages(client, config.BOT_PREFIX, commands, settings, logger);
+  registerIdleDisconnect(client, music, panel, settings, logger);
+  music.on("trackAdvanced", (guildId) => void panel.moveToBottom(guildId));
+  music.on("queueEnded", (guildId) => void panel.refresh(guildId));
+  // A playlist full of blocked videos must not fill the channel.
+  const lastFailureNotice = new Map<string, number>();
+  music.on("trackUnplayable", (guildId, track) => {
+    if (Date.now() - (lastFailureNotice.get(guildId) ?? 0) < FAILURE_NOTICE_INTERVAL_MS) {
+      return;
+    }
+    lastFailureNotice.set(guildId, Date.now());
+    const text = getMessages(settings.getLanguage(guildId)).trackUnplayable(trackTitle(track, 80));
+    void sendStatus(client, music.getQueue(guildId).textChannelId, text, logger);
   });
+  music.on("disconnected", (guildId) => void panel.refresh(guildId));
 
   const updatePresence = () => {
-    const guildCount = client.guilds.cache.size;
-    client.user?.setPresence({
-      activities: [
-        {
-          name: `/help | ${guildCount} ${guildCount === 1 ? "server" : "servers"}`,
-          type: ActivityType.Playing
-        }
-      ],
-      status: "online"
-    });
+    const count = client.guilds.cache.size;
+    client.user?.setActivity(`/help | ${count} ${count === 1 ? "server" : "servers"}`, { type: ActivityType.Playing });
   };
+  client.on("guildCreate", updatePresence);
+  client.on("guildDelete", updatePresence);
 
   client.once("clientReady", async () => {
     logger.info({ user: client.user?.tag }, "Discord bot is ready");
     updatePresence();
+    panel.startAutoRefresh(PANEL_REFRESH_MS);
 
-    const states = await musicService.recoverQueues();
-    for (const state of states) {
+    for (const guildId of music.listGuildIds()) {
+      if (!client.guilds.cache.has(guildId)) {
+        continue;
+      }
       try {
-        const hadQueuedTracks = Boolean(state.currentTrack) || state.upcomingTracks.length > 0;
-        await musicService.normalizeRecoveredQueue(state.guildId);
-        await uiService.refreshControlMessage(state.guildId);
-        if (hadQueuedTracks && state.textChannelId) {
-          const channel = await client.channels.fetch(state.textChannelId).catch(() => null);
-          if (channel?.isSendable()) {
-            const text = await localizationService.getMessages(state.guildId);
-            await channel.send({ embeds: [buildStatusEmbed(text.restartedQueueKept)] }).catch((error) => {
-              logger.warn({ err: error, guildId: state.guildId, channelId: state.textChannelId }, "Failed to send restart notification");
-            });
-          }
+        const state = await music.disconnectKeepingQueue(guildId);
+        await panel.refresh(guildId);
+        if (state.upcomingTracks.length > 0) {
+          const text = getMessages(settings.getLanguage(guildId)).restartedQueueKept;
+          await sendStatus(client, state.textChannelId, text, logger);
         }
       } catch (error) {
-        logger.warn({ err: error, guildId: state.guildId }, "Failed to recover control message");
+        logger.warn({ err: error, guildId }, "Failed to restore a queue");
       }
     }
   });
 
-  client.on("guildCreate", () => {
-    updatePresence();
-  });
-
-  client.on("guildDelete", () => {
-    updatePresence();
-  });
-
   const shutdown = async () => {
-    uiService.stopAutoRefresh();
-    const normalizedStates = await musicService.prepareForShutdown().catch(() => []);
-    for (const state of normalizedStates) {
-      await uiService.refreshControlMessage(state.guildId).catch(() => undefined);
-    }
-    await musicService.disconnectAllVoiceConnections().catch(() => undefined);
-    client.destroy();
-    await instanceLock.release().catch(() => undefined);
+    logger.info("Shutting down");
+    panel.stopAutoRefresh();
+    await Promise.allSettled(
+      music.getConnectedGuildIds().map(async (guildId) => {
+        await music.disconnectKeepingQueue(guildId);
+        await panel.refresh(guildId);
+      })
+    );
+    await client.destroy();
+    database.close();
+    process.exit(0);
   };
-
-  process.once("SIGINT", () => {
-    void shutdown().finally(() => process.exit(0));
-  });
-  process.once("SIGTERM", () => {
-    void shutdown().finally(() => process.exit(0));
-  });
-  process.once("exit", () => {
-    void instanceLock.release().catch(() => undefined);
-  });
+  process.once("SIGINT", () => void shutdown());
+  process.once("SIGTERM", () => void shutdown());
 
   await client.login(config.DISCORD_TOKEN);
 }
 
 main().catch((error) => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });

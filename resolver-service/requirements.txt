@@ -1,4 +1,6 @@
-fastapi==0.116.1
-uvicorn==0.35.0
-pydantic==2.11.7
-httpx==0.28.1
+fastapi==0.169.1
+uvicorn==0.58.0
+pydantic==2.14.4
+httpx==0.29.0
+# YouTube changes often, so the image always takes the newest one.
+yt-dlp

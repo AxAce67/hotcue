@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import json
 import logging
 import os
-import subprocess
+import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 from urllib.parse import parse_qs, urlencode, urlparse
+
+import httpx
+import yt_dlp
+from yt_dlp.utils import YoutubeDLError
 
 from errors import ResolverError
 from models import TrackPayload
@@ -15,7 +19,9 @@ from streams import register_playback_source
 
 logger = logging.getLogger("resolver.youtube")
 
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 DEFAULT_LIMIT = 10
+MAX_LOOKUPS = 3
 MAX_PLAYLIST_TRACKS = 100
 MAX_MIX_TRACKS = 25
 DEFAULT_PLAYLIST_PAGE_SIZE = 50
@@ -23,11 +29,13 @@ DEFAULT_YTDLP_TIMEOUT_SECONDS = 30
 DEFAULT_RESOLVER_CACHE_TTL_SECONDS = 300
 _track_payload_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _playlist_entries_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_lookups = ThreadPoolExecutor(max_workers=4, thread_name_prefix="yt-dlp")
 CacheValue = TypeVar("CacheValue")
 
 
 def search_tracks(query: str, limit: int = DEFAULT_LIMIT) -> list[TrackPayload]:
-    payload = run_yt_dlp(f"ytsearch{min(limit, DEFAULT_LIMIT)}:{query}")
+    # A flat search does not open every result, which makes it several times faster.
+    payload = run_yt_dlp(f"ytsearch{min(limit, DEFAULT_LIMIT)}:{query}", flat_playlist=True, playlist_end=limit)
     if payload.get("_type") == "playlist":
         return map_entries(payload.get("entries", []), min(limit, DEFAULT_LIMIT))
 
@@ -36,13 +44,14 @@ def search_tracks(query: str, limit: int = DEFAULT_LIMIT) -> list[TrackPayload]:
 
 
 def resolve_track(url: str) -> list[TrackPayload]:
+    require_youtube_url(url)
     if is_playlist_url(url) and not has_video_id(url):
         raise ResolverError("BAD_REQUEST", "Playlist URLs are not accepted on this endpoint", 400)
 
     normalized_url = normalize_track_url(url)
     payload = get_cached_payload(_track_payload_cache, normalized_url)
     if payload is None:
-        payload = run_yt_dlp(normalized_url)
+        payload = look_up_track(normalized_url)
         set_cached_payload(_track_payload_cache, normalized_url, payload)
 
     track = map_track(payload)
@@ -52,7 +61,27 @@ def resolve_track(url: str) -> list[TrackPayload]:
     return [track]
 
 
+def look_up_track(url: str) -> dict[str, Any]:
+    """YouTube hands out some addresses that it then refuses, for good. Another lookup gives a new one."""
+    for _ in range(MAX_LOOKUPS):
+        payload = run_yt_dlp(url)
+        playback_url, headers = extract_playback_source(payload)
+        if not playback_url or accepts_streaming(playback_url, headers):
+            break
+        logger.info("Got an address that YouTube refuses for %s", url)
+    return payload
+
+
+def accepts_streaming(url: str, headers: dict[str, str]) -> bool:
+    try:
+        with httpx.stream("GET", url, headers={**headers, "Range": "bytes=0-"}, follow_redirects=True, timeout=5) as response:
+            return response.status_code < 400
+    except httpx.HTTPError:
+        return False
+
+
 def resolve_playlist(url: str, *, offset: int = 0, limit: int = DEFAULT_PLAYLIST_PAGE_SIZE) -> tuple[list[TrackPayload], int, int | None]:
+    require_youtube_url(url)
     if not is_playlist_url(url):
         raise ResolverError("BAD_REQUEST", "A playlist URL is required", 400)
 
@@ -93,46 +122,28 @@ def resolve_playlist(url: str, *, offset: int = 0, limit: int = DEFAULT_PLAYLIST
 
 
 def run_yt_dlp(identifier: str, *, flat_playlist: bool = False, playlist_end: int | None = None) -> dict[str, Any]:
-    command = [
-        *get_common_yt_dlp_command(),
-        "--dump-single-json",
-        "--skip-download",
-    ]
+    arguments = [*get_common_yt_dlp_arguments(), "--socket-timeout", "10"]
     if flat_playlist:
-        command.extend(["--flat-playlist", "--playlist-end", str(playlist_end or MAX_PLAYLIST_TRACKS)])
+        arguments.extend(["--flat-playlist", "--playlist-end", str(playlist_end or MAX_PLAYLIST_TRACKS)])
     else:
-        command.extend(["--format", "bestaudio/best"])
-    command.append(identifier)
+        arguments.extend(["--format", "bestaudio/best"])
 
     try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=get_yt_dlp_timeout_seconds(),
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
+        return _lookups.submit(extract_info, identifier, arguments).result(timeout=get_yt_dlp_timeout_seconds())
+    except TimeoutError as error:
         raise ResolverError("TIMEOUT", "yt-dlp timed out", 504) from error
-    except FileNotFoundError as error:
-        raise ResolverError("UPSTREAM_FAILED", "yt-dlp is not installed", 502) from error
+    except YoutubeDLError as error:
+        message = str(error)
+        logger.warning("yt-dlp failed for %s: %s", identifier, message)
+        if any(reason in message.lower() for reason in ("private video", "members-only", "sign in")):
+            raise ResolverError("TRACK_NOT_FOUND", "No playable track found", 404) from error
+        raise ResolverError("UPSTREAM_FAILED", "yt-dlp failed to resolve the request", 502) from error
 
-    if completed.returncode != 0:
-        stderr = completed.stderr.lower()
-        logger.warning(
-            "yt-dlp failed for %s with exit code %s: %s",
-            identifier,
-            completed.returncode,
-            completed.stderr.strip(),
-        )
-        if "private video" in stderr or "members-only" in stderr or "sign in" in stderr:
-            raise ResolverError("TRACK_NOT_FOUND", "No playable track found", 404)
-        raise ResolverError("UPSTREAM_FAILED", "yt-dlp failed to resolve the request", 502)
 
-    try:
-        return json.loads(completed.stdout)
-    except json.JSONDecodeError as error:
-        raise ResolverError("UPSTREAM_FAILED", "yt-dlp returned invalid JSON", 502) from error
+def extract_info(identifier: str, arguments: list[str]) -> dict[str, Any]:
+    """Runs inside this process, because starting yt-dlp anew takes more than a second each time."""
+    with yt_dlp.YoutubeDL({**yt_dlp.parse_options(arguments).ydl_opts, "quiet": True}) as downloader:
+        return downloader.sanitize_info(downloader.extract_info(identifier, download=False)) or {}
 
 
 def map_entries(entries: list[dict[str, Any]], limit: int) -> list[TrackPayload]:
@@ -171,11 +182,17 @@ def map_track(payload: dict[str, Any]) -> TrackPayload | None:
     return TrackPayload(
         trackId=f"youtube:{video_id}",
         title=str(title),
+        author=payload.get("channel") or payload.get("uploader"),
         url=normalize_track_url(str(webpage_url)),
         playbackUrl=proxied_playback_url,
         durationMs=max(0, duration) * 1000,
         artworkUrl=artwork_url,
     )
+
+
+def require_youtube_url(url: str) -> None:
+    if urlparse(url).hostname not in YOUTUBE_HOSTS:
+        raise ResolverError("BAD_REQUEST", "Only YouTube URLs are accepted", 400)
 
 
 def is_playlist_url(url: str) -> bool:
@@ -299,87 +316,58 @@ def extract_playback_source(payload: dict[str, Any]) -> tuple[str | None, dict[s
 
 def get_stream_command(identifier: str) -> list[str]:
     return [
-        *get_common_yt_dlp_command(),
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        *get_common_yt_dlp_arguments(),
         "--format",
         "bestaudio/best",
+        # Nobody reads the progress output while streaming; a full pipe would stop the track.
+        "--quiet",
+        "--no-progress",
         "--output",
         "-",
         identifier,
     ]
 
 
-def get_common_yt_dlp_command() -> list[str]:
-    command = [
-        os.getenv("YTDLP_BINARY", "yt-dlp"),
-        "--no-warnings",
-    ]
+def get_common_yt_dlp_arguments() -> list[str]:
+    arguments = ["--no-warnings"]
 
     cookies_file = os.getenv("YTDLP_COOKIES_FILE")
     if cookies_file:
-        command.extend(["--cookies", cookies_file])
+        arguments.extend(["--cookies", cookies_file])
 
     extractor_args = os.getenv("YTDLP_EXTRACTOR_ARGS")
     if extractor_args:
         for extractor_arg in split_env_list(extractor_args):
-            command.extend(["--extractor-args", extractor_arg])
+            arguments.extend(["--extractor-args", extractor_arg])
 
     sleep_interval = os.getenv("YTDLP_SLEEP_INTERVAL_SECONDS")
     if sleep_interval:
-        command.extend(["--sleep-requests", sleep_interval])
+        arguments.extend(["--sleep-requests", sleep_interval])
 
-    return command
+    return arguments
 
 
 def get_yt_dlp_timeout_seconds() -> int:
-    raw_value = os.getenv("YTDLP_TIMEOUT_SECONDS")
-    if raw_value is None or raw_value.strip() == "":
-        return DEFAULT_YTDLP_TIMEOUT_SECONDS
-
-    try:
-        parsed = int(raw_value)
-    except ValueError:
-        logger.warning(
-            "Invalid YTDLP_TIMEOUT_SECONDS=%r, falling back to %s seconds",
-            raw_value,
-            DEFAULT_YTDLP_TIMEOUT_SECONDS,
-        )
-        return DEFAULT_YTDLP_TIMEOUT_SECONDS
-
-    if parsed <= 0:
-        logger.warning(
-            "Non-positive YTDLP_TIMEOUT_SECONDS=%r, falling back to %s seconds",
-            raw_value,
-            DEFAULT_YTDLP_TIMEOUT_SECONDS,
-        )
-        return DEFAULT_YTDLP_TIMEOUT_SECONDS
-
-    return parsed
+    return get_positive_int_env("YTDLP_TIMEOUT_SECONDS", DEFAULT_YTDLP_TIMEOUT_SECONDS)
 
 
 def get_resolver_cache_ttl_seconds() -> int:
-    raw_value = os.getenv("RESOLVER_CACHE_TTL_SECONDS")
-    if raw_value is None or raw_value.strip() == "":
-        return DEFAULT_RESOLVER_CACHE_TTL_SECONDS
+    return get_positive_int_env("RESOLVER_CACHE_TTL_SECONDS", DEFAULT_RESOLVER_CACHE_TTL_SECONDS)
 
-    try:
-        parsed = int(raw_value)
-    except ValueError:
-        logger.warning(
-            "Invalid RESOLVER_CACHE_TTL_SECONDS=%r, falling back to %s seconds",
-            raw_value,
-            DEFAULT_RESOLVER_CACHE_TTL_SECONDS,
-        )
-        return DEFAULT_RESOLVER_CACHE_TTL_SECONDS
 
-    if parsed <= 0:
-        logger.warning(
-            "Non-positive RESOLVER_CACHE_TTL_SECONDS=%r, falling back to %s seconds",
-            raw_value,
-            DEFAULT_RESOLVER_CACHE_TTL_SECONDS,
-        )
-        return DEFAULT_RESOLVER_CACHE_TTL_SECONDS
+def get_positive_int_env(name: str, default: int) -> int:
+    raw_value = os.getenv(name, "").strip()
+    if not raw_value:
+        return default
 
-    return parsed
+    if not raw_value.isdecimal() or int(raw_value) == 0:
+        logger.warning("Invalid %s=%r, falling back to %s", name, raw_value, default)
+        return default
+
+    return int(raw_value)
 
 
 def split_env_list(value: str) -> list[str]:

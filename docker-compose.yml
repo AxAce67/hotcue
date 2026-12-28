@@ -1,23 +1,48 @@
-version: "3.9"
+name: hotcue
 
 services:
   lavalink:
-    image: ghcr.io/lavalink-devs/lavalink:4
+    image: ghcr.io/lavalink-devs/lavalink:4.3.0
     restart: unless-stopped
     environment:
-      SERVER_PORT: 2333
-      LAVALINK_SERVER_PASSWORD: youshallnotpass
-    ports:
-      - "2333:2333"
+      LAVALINK_PASSWORD: ${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}
+    volumes:
+      - ./lavalink/application.yml:/opt/Lavalink/application.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -fsS -H "Authorization: $$LAVALINK_PASSWORD" http://localhost:2333/version']
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+    # No published port: only the other containers need to reach it.
 
   bot:
-    image: node:24
-    working_dir: /app
+    build: .
     restart: unless-stopped
     depends_on:
-      - lavalink
-    env_file:
-      - .env
+      lavalink:
+        condition: service_healthy
+      resolver:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      LAVALINK_HOST: lavalink
+      LAVALINK_PORT: 2333
+      DATABASE_URL: /data/hotcue.sqlite
+      RESOLVER_ENABLED: "true"
+      RESOLVER_BASE_URL: http://resolver:8080
     volumes:
-      - ./:/app
-    command: sh -lc "npm install && npm run build && npm start"
+      - bot-data:/data
+
+  resolver:
+    build: ./resolver-service
+    restart: unless-stopped
+    environment:
+      RESOLVER_PUBLIC_BASE_URL: http://resolver:8080
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8080/health', timeout=3)"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 2s
+
+volumes:
+  bot-data:

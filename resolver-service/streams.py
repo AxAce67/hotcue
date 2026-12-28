@@ -14,7 +14,8 @@ class PlaybackSource:
     expires_at: float
 
 
-STREAM_TTL_SECONDS = int(os.getenv("RESOLVER_STREAM_TTL_SECONDS", "900"))
+# YouTube addresses work for about six hours. A track that is still playing needs its address to seek.
+STREAM_TTL_SECONDS = int(os.getenv("RESOLVER_STREAM_TTL_SECONDS", str(5 * 3600)))
 _registry: dict[str, PlaybackSource] = {}
 
 

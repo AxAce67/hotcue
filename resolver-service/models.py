@@ -25,6 +25,7 @@ class ResolvePlaylistRequest(BaseModel):
 class TrackPayload(BaseModel):
     trackId: str
     title: str
+    author: str | None = None
     url: str
     playbackUrl: str | None = None
     durationMs: int
