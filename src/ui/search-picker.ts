@@ -1,25 +1,25 @@
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
   escapeMarkdown,
-  MessageFlags
+  SectionBuilder,
+  type ButtonBuilder
 } from "discord.js";
-import { deleteLater, type CommandContext } from "../commands/context.js";
+import type { CommandContext } from "../commands/context.js";
 import { MusicBotError } from "../errors.js";
 import { getMessages } from "../i18n/messages.js";
 import type { MusicService, QueuePosition } from "../queue/music-service.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { ResolvedTrack } from "../types/music.js";
-import { trackLink, truncate } from "../utils/format.js";
+import { trackTitle, truncate } from "../utils/format.js";
 import type { ControlPanelService } from "./control-panel-service.js";
+import { makeButton } from "./buttons.js";
 import { addedHeading, COLORS, trackCard, trackDetails } from "./cards.js";
-import { toMessage, type ComponentInteraction } from "./reply.js";
+import { deleteReplyLater, toMessage, type ComponentInteraction } from "./reply.js";
 import { SessionStore, type Session } from "./sessions.js";
-import { trackMenu } from "./track-menu.js";
 
-const MAX_RESULTS = 8;
+const MAX_RESULTS = 6;
 
 interface SearchSession extends Session {
   query: string;
@@ -58,7 +58,7 @@ export class SearchPicker {
 
   /** Returns false when the interaction belongs to something else. */
   async handle(interaction: ComponentInteraction): Promise<boolean> {
-    const [prefix, , guildId] = interaction.customId.split(":");
+    const [prefix, action, guildId] = interaction.customId.split(":");
     if (prefix !== "searchpick" || !guildId) {
       return false;
     }
@@ -68,7 +68,7 @@ export class SearchPicker {
     if (!session) {
       return true;
     }
-    if (interaction.isButton()) {
+    if (action === "close") {
       await this.sessions.close(interaction);
       return true;
     }
@@ -76,57 +76,59 @@ export class SearchPicker {
     if (!interaction.inCachedGuild() || !interaction.channel) {
       throw new MusicBotError("GUILD_ONLY");
     }
-    const track = session.results[Number(interaction.values[0])];
+    const track = session.results[Number(action)];
     if (!track) {
       throw new MusicBotError("SEARCH_PICK_INVALID");
     }
     const voiceChannelId = this.music.requireVoiceAccess(guildId, interaction.member.voice.channelId);
+    const language = this.settings.getLanguage(guildId);
 
-    // Finding the stream can take longer than the three seconds that Discord waits.
-    await interaction.deferUpdate();
+    // Finding the stream can take a few seconds.
+    await interaction.update(toMessage(trackCard(language, text.searchLoading, track)));
     const target = { guildId, voiceChannelId, textChannelId: interaction.channelId, shardId: interaction.guild.shardId };
-    const { startedPlayback } = await this.music.enqueueTrack(target, track, interaction.user.id, session.position);
+    let startedPlayback: boolean;
+    try {
+      ({ startedPlayback } = await this.music.enqueueTrack(target, track, interaction.user.id, session.position));
+    } catch (error) {
+      await interaction.editReply(toMessage(this.render(session)));
+      throw error;
+    }
     this.sessions.delete(interaction.message.id);
     await this.panel.moveToBottom(guildId, interaction.channel);
 
-    const message = await interaction.editReply(
-      toMessage(trackCard(this.settings.getLanguage(guildId), addedHeading(text, startedPlayback, session.position), track))
-    );
-    if (!interaction.message.flags.has(MessageFlags.Ephemeral)) {
-      deleteLater(message);
+    if (startedPlayback) {
+      // The panel already shows the track.
+      await interaction.deleteReply();
+      return true;
     }
+    const heading = addedHeading(text, startedPlayback, session.position);
+    deleteReplyLater(interaction, await interaction.editReply(toMessage(trackCard(language, heading, track))));
     return true;
   }
 
   private render({ guildId, query, results }: SearchSession): ContainerBuilder {
     const text = getMessages(this.settings.getLanguage(guildId));
-    const lines = results.map(
-      (track, index) => `${index + 1}. ${trackLink(track, 60)}\n-# ${trackDetails(track, text)}`
-    );
-    return new ContainerBuilder()
+    const card = new ContainerBuilder()
       .setAccentColor(COLORS.brand)
       .addTextDisplayComponents((display) =>
         display.setContent(`### ${text.searchTitle(escapeMarkdown(truncate(query, 60)))}`)
-      )
-      .addTextDisplayComponents((display) => display.setContent(lines.join("\n")))
-      .addActionRowComponents(
-        trackMenu(
-          {
-            customId: `searchpick:select:${guildId}`,
-            placeholder: text.searchPlaceholder,
-            tracks: results,
-            value: (_track, index) => String(index)
-          },
-          text
-        )
-      )
-      .addActionRowComponents(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder()
-            .setCustomId(`searchpick:close:${guildId}`)
-            .setLabel(text.close)
-            .setStyle(ButtonStyle.Secondary)
-        )
       );
+    results.forEach((track, index) => {
+      card.addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents((display) =>
+            display.setContent(`**${trackTitle(track, 70)}**\n-# ${trackDetails(track, text)}`)
+          )
+          .setButtonAccessory(
+            makeButton(`searchpick:${index}:${guildId}`, {
+              label: text.favoritesPlay,
+              style: index === 0 ? ButtonStyle.Primary : ButtonStyle.Secondary
+            })
+          )
+      );
+    });
+    return card.addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(makeButton(`searchpick:close:${guildId}`, { label: text.close }))
+    );
   }
 }

@@ -8,9 +8,7 @@ import type {
   ModalSubmitInteraction
 } from "discord.js";
 import { MusicBotError } from "../errors.js";
-import { replyPrivately, toMessage } from "../ui/reply.js";
-
-const NOTICE_LIFETIME_MS = 8000;
+import { deleteLater, notifyPrivately, replyPrivately, toMessage } from "../ui/reply.js";
 
 export interface CommandContext {
   source: "slash" | "prefix" | "button";
@@ -20,7 +18,7 @@ export interface CommandContext {
   shardId: number;
   channel: GuildTextBasedChannel;
   voiceChannelId: string | null;
-  /** A notice removes itself after a few seconds when it is not a private message. */
+  /** A notice removes itself after a few seconds. */
   respond(card: ContainerBuilder, options?: { notice?: boolean }): Promise<Message | null>;
 }
 
@@ -42,7 +40,7 @@ export function createInteractionContext(
     shardId: interaction.guild.shardId,
     channel: interaction.channel,
     voiceChannelId: interaction.member.voice.channelId,
-    respond: (card) => replyPrivately(interaction, card)
+    respond: (card, { notice = false } = {}) => (notice ? notifyPrivately : replyPrivately)(interaction, card)
   };
 }
 
@@ -63,8 +61,4 @@ export function createPrefixContext(message: Message<true>): CommandContext {
       return sent;
     }
   };
-}
-
-export function deleteLater(message: Message): void {
-  setTimeout(() => void message.delete().catch(() => undefined), NOTICE_LIFETIME_MS);
 }

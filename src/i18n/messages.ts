@@ -16,7 +16,6 @@ const ja = {
   leftVoice: "ボイスチャンネルから退出しました",
   autoLeftIdle: "だれもいなくなったので、ボイスチャンネルから退出しました。キューは残っています",
   autoLeftFinished: "しばらく曲がなかったので、ボイスチャンネルから退出しました",
-  restartedQueueKept: "bot が再起動しました。「再開」を押すと、続きから再生できます",
 
   trackUnplayable: (title: string) =>
     `**${title}** を再生できませんでした\nYouTube が再生を許可していない可能性があります。別の動画で試してください`,
@@ -95,6 +94,7 @@ const ja = {
   queueTitle: "キュー",
   queueShuffle: "シャッフル",
   queueEmpty: "次に流す曲はありません",
+  queueAutoplay: "このあとは、似た曲が自動で続きます",
   queueSummary: (count: number, duration: string) => `${count}曲 ・ 合計 ${duration}`,
   queuePage: (page: number, total: number) => `${page} / ${total} ページ`,
   queuePrev: "前のページ",
@@ -132,7 +132,7 @@ const ja = {
   favoriteRemoved: "お気に入りから外しました",
 
   searchTitle: (query: string) => `「${query}」の検索結果`,
-  searchPlaceholder: "流す曲を選ぶ",
+  searchLoading: "読み込んでいます…",
   searchExpired: "この検索結果は期限が切れました。もう一度検索してください",
   searchOwnerOnly: "この検索結果は、検索した人だけが操作できます",
 
@@ -166,7 +166,6 @@ const en: Messages = {
   leftVoice: "Left the voice channel",
   autoLeftIdle: "Left the voice channel because nobody was there. The queue is still saved",
   autoLeftFinished: "Left the voice channel because nothing was playing for a while",
-  restartedQueueKept: "The bot restarted. Press Resume to continue where you left off",
 
   trackUnplayable: (title) =>
     `Could not play **${title}**\nYouTube may not allow it to be played here. Please try another video`,
@@ -245,6 +244,7 @@ const en: Messages = {
   queueTitle: "Queue",
   queueShuffle: "Shuffle",
   queueEmpty: "No upcoming tracks",
+  queueAutoplay: "Similar tracks will follow",
   queueSummary: (count, duration) => `${count === 1 ? "1 track" : `${count} tracks`} ・ ${duration} in total`,
   queuePage: (page, total) => `Page ${page} of ${total}`,
   queuePrev: "Previous page",
@@ -282,7 +282,7 @@ const en: Messages = {
   favoriteRemoved: "Removed from your favorites",
 
   searchTitle: (query) => `Results for "${query}"`,
-  searchPlaceholder: "Choose a track to play",
+  searchLoading: "Loading…",
   searchExpired: "These results have expired. Please search again",
   searchOwnerOnly: "Only the person who searched can use these results",
 

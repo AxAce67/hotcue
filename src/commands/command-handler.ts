@@ -9,6 +9,7 @@ import { addedHeading, helpCard, playlistCard, statsCard, textCard, trackCard } 
 import type { QueueViewer } from "../ui/queue-viewer.js";
 import type { SearchPicker } from "../ui/search-picker.js";
 import type { SettingsView } from "../ui/settings-view.js";
+import type { Suggestions } from "../ui/suggestions.js";
 import type { TrackListViewer } from "../ui/track-list-viewer.js";
 import { toggleFavorite } from "../ui/track-lists.js";
 import { formatDuration, parsePosition } from "../utils/format.js";
@@ -55,6 +56,7 @@ export class CommandHandler {
     private readonly favorites: FavoritesRepository,
     private readonly settings: SettingsRepository,
     private readonly stats: StatsRepository,
+    private readonly suggestions: Pick<Suggestions, "recall">,
     private readonly prefix: string
   ) {}
 
@@ -104,7 +106,10 @@ export class CommandHandler {
       return;
     }
 
-    const { track, startedPlayback } = await this.music.enqueueUrl(target, query, context.userId, position);
+    const known = this.suggestions.recall(query);
+    const { track, startedPlayback } = known
+      ? await this.music.enqueueTrack(target, known, context.userId, position)
+      : await this.music.enqueueUrl(target, query, context.userId, position);
     await this.panel.moveToBottom(context.guildId, context.channel);
     const language = this.settings.getLanguage(context.guildId);
     const heading = addedHeading(getMessages(language), startedPlayback, position);

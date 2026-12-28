@@ -81,6 +81,7 @@ async function main(): Promise<void> {
   const favoritesViewer = new TrackListViewer(music, panel, settings, favoritesList(favorites));
   const historyViewer = new TrackListViewer(music, panel, settings, historyList(history, favorites));
   const settingsView = new SettingsView(music, panel, settings);
+  const suggestions = new Suggestions(lavalink, favorites);
   const commands = new CommandHandler(
     music,
     panel,
@@ -92,6 +93,7 @@ async function main(): Promise<void> {
     favorites,
     settings,
     stats,
+    suggestions,
     config.BOT_PREFIX
   );
 
@@ -99,7 +101,7 @@ async function main(): Promise<void> {
     client,
     commands,
     [queueViewer, searchPicker, favoritesViewer, historyViewer, settingsView, welcomeView],
-    new Suggestions(lavalink, favorites),
+    suggestions,
     settings,
     logger
   );
@@ -151,11 +153,8 @@ async function main(): Promise<void> {
       }
       try {
         const state = await music.disconnectKeepingQueue(guildId);
-        await panel.refresh(guildId);
-        if (state.upcomingTracks.length > 0) {
-          const text = getMessages(settings.getLanguage(guildId)).restartedQueueKept;
-          await sendStatus(client, state.textChannelId, text, logger);
-        }
+        // With tracks left, the panel offers to resume.
+        await (state.upcomingTracks.length > 0 ? panel.moveToBottom(guildId) : panel.refresh(guildId));
       } catch (error) {
         logger.warn({ err: error, guildId }, "Failed to restore a queue");
       }

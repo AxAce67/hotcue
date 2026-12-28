@@ -4,7 +4,7 @@ import type { TrackSource } from "../audio/audio-backend.js";
 import { getMessages, type Messages } from "../i18n/messages.js";
 import type { FavoritesRepository } from "../storage/favorites-repository.js";
 import type { LanguageCode, ResolvedTrack } from "../types/music.js";
-import { CachedLoader } from "../utils/expiring-cache.js";
+import { CachedLoader, ExpiringCache } from "../utils/expiring-cache.js";
 import { truncate } from "../utils/format.js";
 import { normalizeVideoUrl, parseUrl } from "../utils/youtube-url.js";
 import { formatLength } from "./cards.js";
@@ -16,6 +16,7 @@ const MAX_LABEL_LENGTH = 100;
 /** Tracks to choose from while someone is still typing a command. */
 export class Suggestions {
   private readonly searches = new CachedLoader<ResolvedTrack[]>(5 * 60_000, 500);
+  private readonly offered = new ExpiringCache<ResolvedTrack>(15 * 60_000, 2000);
   private readonly newest = new Map<string, object>();
 
   constructor(
@@ -37,12 +38,29 @@ export class Suggestions {
 
     const saved = this.findSaved(userId, query);
     if (query.length < 2 || !(await this.isStillNewest(userId))) {
-      return toChoices(saved, text);
+      return this.offer(saved, text);
     }
 
     const search = this.searches.load(query.toLowerCase(), () => this.source.resolve(query)).catch(() => []);
     const results = await Promise.race([search, wait(this.timeoutMs, [], { ref: false })]);
-    return toChoices([...saved, ...results], text);
+    return this.offer([...saved, ...results], text);
+  }
+
+  /** The details of a track that was offered, so that nobody has to wait for them again. */
+  recall(url: string): ResolvedTrack | undefined {
+    return this.offered.get(url);
+  }
+
+  private offer(tracks: ResolvedTrack[], text: Messages): ApplicationCommandOptionChoiceData<string>[] {
+    const byUrl = new Map(tracks.map((track) => [normalizeVideoUrl(track.url), track]));
+    return [...byUrl]
+      .filter(([url]) => url.length <= 100)
+      .slice(0, MAX_CHOICES)
+      .map(([value, track]) => {
+        // Without this, Lavalink would open the video itself.
+        this.offered.set(value, { ...track, encodedTrack: undefined });
+        return { name: label(track, text), value };
+      });
   }
 
   private findSaved(userId: string, query: string): ResolvedTrack[] {
@@ -63,14 +81,6 @@ export class Suggestions {
     }
     return isNewest;
   }
-}
-
-function toChoices(tracks: ResolvedTrack[], text: Messages): ApplicationCommandOptionChoiceData<string>[] {
-  const byUrl = new Map(tracks.map((track) => [normalizeVideoUrl(track.url), track]));
-  return [...byUrl]
-    .filter(([url]) => url.length <= 100)
-    .slice(0, MAX_CHOICES)
-    .map(([value, track]) => ({ name: label(track, text), value }));
 }
 
 function label(track: ResolvedTrack, text: Messages): string {

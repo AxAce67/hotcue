@@ -10,7 +10,7 @@ import { shuffleInPlace } from "../utils/shuffle.js";
 import { makeButton } from "./buttons.js";
 import { addedHeading, COLORS, textCard, trackCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
-import { replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
+import { deleteReplyLater, notifyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 import { SessionStore, type Session } from "./sessions.js";
 import { paginate, trackLines, trackMenu } from "./track-menu.js";
 
@@ -106,16 +106,19 @@ export class TrackListViewer {
     const target = { guildId, voiceChannelId, textChannelId: interaction.channelId, shardId: interaction.guild.shardId };
     const { track, startedPlayback } = await this.music.enqueueTracks(target, tracks, session.ownerId);
     session.selectedUrl = null;
-    await interaction.editReply(toMessage(this.render(session)));
-    await this.panel.moveToBottom(guildId, interaction.channel);
-
     const language = this.settings.getLanguage(guildId);
     const text = getMessages(language);
-    const card =
-      action === "play"
-        ? trackCard(language, addedHeading(text, startedPlayback, "end"), track)
-        : textCard(text.favoritesQueued(tracks.length));
-    await replyPrivately(interaction, card);
+    if (action !== "play") {
+      // Nothing is left to choose, so the list makes room for the panel.
+      this.sessions.delete(interaction.message.id);
+      const notice = toMessage(textCard(text.favoritesQueued(tracks.length)));
+      deleteReplyLater(interaction, await interaction.editReply(notice));
+      await this.panel.moveToBottom(guildId, interaction.channel);
+      return;
+    }
+    await interaction.editReply(toMessage(this.render(session)));
+    await this.panel.moveToBottom(guildId, interaction.channel);
+    await notifyPrivately(interaction, trackCard(language, addedHeading(text, startedPlayback, "end"), track));
   }
 
   private render(session: TrackListSession): ContainerBuilder {

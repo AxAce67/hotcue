@@ -43,6 +43,11 @@ export class SettingsView {
       throw new MusicBotError("GUILD_ONLY");
     }
     const { guildId } = interaction;
+    if (action === "close") {
+      await interaction.deferUpdate();
+      await interaction.deleteReply();
+      return true;
+    }
     if (action !== "language") {
       this.music.requireVoiceAccess(guildId, interaction.member.voice.channelId);
     }
@@ -106,6 +111,9 @@ export class SettingsView {
         new SectionBuilder()
           .addTextDisplayComponents(describe(`**${text.settingsLanguage}**\n${text.languageName}`))
           .setButtonAccessory(makeButton(id("language"), { label: text.otherLanguage }))
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(makeButton(id("close"), { label: text.close }))
       );
   }
 }

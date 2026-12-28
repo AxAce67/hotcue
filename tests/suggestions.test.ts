@@ -46,3 +46,10 @@ it("keeps labels within the limit of Discord", async () => {
   expect(choice!.name.length).toBeLessThanOrEqual(100);
   expect(choice!.name).toMatch(/2:00$/);
 });
+
+it("remembers what it offered, without the version that only Lavalink can open", async () => {
+  const { suggestions } = create(async () => [makeTrack("a", { encodedTrack: "encoded" })]);
+  await suggestions.find("user-1", "song", "ja");
+  expect(suggestions.recall(makeTrack("a").url)).toMatchObject({ title: "Track a", encodedTrack: undefined });
+  expect(suggestions.recall(makeTrack("b").url)).toBeUndefined();
+});

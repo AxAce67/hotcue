@@ -198,7 +198,8 @@ describe("queue and search messages", () => {
     const viewer = new QueueViewer(service, noPanel, new SettingsRepository(database));
     const unknown = createInteraction("queueview:next:guild-1");
     expect(await viewer.handle(asInteraction(unknown))).toBe(true);
-    expect(unknown.reply).toHaveBeenCalledOnce();
+    expect(unknown.update).toHaveBeenCalledOnce();
+    expect(unknown.reply).not.toHaveBeenCalled();
 
     await viewer.show(createContext());
     const other = createInteraction("queueview:next:guild-1", undefined, "user-2");
@@ -280,9 +281,10 @@ describe("queue and search messages", () => {
     const { database, service, titles } = createHarness();
     const picker = new SearchPicker(service, noPanel, new SettingsRepository(database));
     await picker.show(createContext(), "query", [makeTrack("a"), makeTrack("b")], "end");
-    const pick = createInteraction("searchpick:select:guild-1", ["1"]);
+    const pick = createInteraction("searchpick:1:guild-1");
     await picker.handle(asInteraction(pick));
     expect(titles()).toEqual(["b"]);
-    expect(pick.editReply).toHaveBeenCalledOnce();
+    expect(pick.update).toHaveBeenCalledOnce();
+    expect(pick.deleteReply).toHaveBeenCalledOnce();
   });
 });

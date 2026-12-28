@@ -9,9 +9,12 @@ import type { SettingsRepository } from "../storage/settings-repository.js";
 import { addTrackModal, isAddTrackId, readAddTrackModal } from "../ui/add-track.js";
 import { parsePanelButtonId } from "../ui/control-panel.js";
 import { errorCard } from "../ui/cards.js";
-import { replyPrivately, type ComponentInteraction } from "../ui/reply.js";
+import { ERROR_LIFETIME_MS, notifyPrivately, type ComponentInteraction } from "../ui/reply.js";
 import type { Suggestions } from "../ui/suggestions.js";
 import { logCommandError } from "./errors.js";
+
+/** Discord gives up after three seconds. */
+const SLOW_ARRIVAL_MS = 1500;
 
 export function registerInteractions(
   client: Client,
@@ -56,6 +59,10 @@ export function registerInteractions(
   };
 
   client.on("interactionCreate", async (interaction) => {
+    const delayMs = Date.now() - interaction.createdTimestamp;
+    if (delayMs > SLOW_ARRIVAL_MS) {
+      logger.warn({ delayMs, pingMs: client.ws.ping }, "An interaction arrived late");
+    }
     try {
       await handle(interaction);
     } catch (error) {
@@ -72,7 +79,7 @@ export function registerInteractions(
         interaction.isStringSelectMenu()
       ) {
         const language = interaction.guildId ? settings.getLanguage(interaction.guildId) : "ja";
-        await replyPrivately(interaction, errorCard(translateError(language, error))).catch(
+        await notifyPrivately(interaction, errorCard(translateError(language, error)), ERROR_LIFETIME_MS).catch(
           (replyError) => logger.warn({ err: replyError }, "Failed to report an error to the user")
         );
       }

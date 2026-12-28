@@ -12,7 +12,7 @@ import { formatDuration, trackLink } from "../utils/format.js";
 import { makeButton } from "./buttons.js";
 import { COLORS, trackCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
-import { replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
+import { notifyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 import { SessionStore, type Session } from "./sessions.js";
 import { paginate, trackLines, trackMenu } from "./track-menu.js";
 
@@ -90,7 +90,7 @@ export class QueueViewer {
       } else if (action === "remove") {
         const removed = await this.music.removeUpcoming(guildId, selected.index, selected.trackId);
         const language = this.settings.getLanguage(guildId);
-        await replyPrivately(interaction, trackCard(language, getMessages(language).queueRemoved, removed));
+        await notifyPrivately(interaction, trackCard(language, getMessages(language).queueRemoved, removed));
       } else {
         await this.music.moveToFront(guildId, selected.index, selected.trackId);
         session.page = 0;
@@ -124,7 +124,9 @@ export class QueueViewer {
       .addTextDisplayComponents((display) => display.setContent(heading.join("\n")))
       .addTextDisplayComponents((display) =>
         display.setContent(
-          tracks.length > 0 ? `${trackLines(page, selected?.index, text)}\n-# ${summary.join(" ・ ")}` : text.queueEmpty
+          tracks.length > 0 ? `${trackLines(page, selected?.index, text)}\n-# ${summary.join(" ・ ")}` : this.settings.hasAutoplay(guildId) && currentTrack
+              ? text.queueAutoplay
+              : text.queueEmpty
         )
       );
 

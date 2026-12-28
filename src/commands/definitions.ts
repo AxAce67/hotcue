@@ -47,6 +47,8 @@ export function isCommandName(value: string): value is CommandName {
 
 interface CommandOption {
   name: string;
+  /** Shown instead of the name in Japanese. */
+  nameJa: string;
   text: CommandText;
   choices?: { name: string; value: string }[];
   /** Offers tracks while the user is typing. */
@@ -54,13 +56,14 @@ interface CommandOption {
 }
 
 const options: Partial<Record<CommandName, CommandOption>> = {
-  play: { name: "query", text: { ja: "曲名または URL", en: "Title or URL" }, autocomplete: true },
-  playnext: { name: "query", text: { ja: "曲名または URL", en: "Title or URL" }, autocomplete: true },
-  seek: { name: "position", text: { ja: "位置（例 1:30）", en: "Position, for example 1:30" } },
-  volume: { name: "percent", text: { ja: "0 から 100", en: "0 to 100" } },
-  playlist: { name: "query", text: { ja: "YouTubeプレイリストURL", en: "YouTube playlist URL" } },
+  play: { name: "query", nameJa: "曲名", text: { ja: "曲名または URL", en: "Title or URL" }, autocomplete: true },
+  playnext: { name: "query", nameJa: "曲名", text: { ja: "曲名または URL", en: "Title or URL" }, autocomplete: true },
+  seek: { name: "position", nameJa: "位置", text: { ja: "位置（例 1:30）", en: "Position, for example 1:30" } },
+  volume: { name: "percent", nameJa: "音量", text: { ja: "0 から 100", en: "0 to 100" } },
+  playlist: { name: "query", nameJa: "url", text: { ja: "YouTubeプレイリストURL", en: "YouTube playlist URL" } },
   lang: {
     name: "language",
+    nameJa: "言語",
     text: { ja: "表示言語", en: "Display language" },
     choices: [
       { name: "日本語", value: "ja" },
@@ -88,6 +91,7 @@ export const slashCommandDefinitions: RESTPostAPIChatInputApplicationCommandsJSO
     command.addStringOption((builder) =>
       builder
         .setName(option.name)
+        .setNameLocalizations({ ja: option.nameJa })
         .setDescription(option.text.ja)
         .setDescriptionLocalizations({ "en-US": option.text.en, "en-GB": option.text.en })
         .setRequired(true)

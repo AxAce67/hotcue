@@ -1,6 +1,7 @@
+import { MessageFlags } from "discord.js";
 import { ExpiringCache } from "../utils/expiring-cache.js";
 import { textCard } from "./cards.js";
-import { replyPrivately, type ComponentInteraction } from "./reply.js";
+import { deleteReplyLater, notifyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 
 /** Discord lets a bot change a private message for 15 minutes. */
 const SESSION_TTL_MS = 15 * 60_000;
@@ -24,7 +25,13 @@ export class SessionStore<T extends Session> {
     if (session?.ownerId === interaction.user.id) {
       return session;
     }
-    await replyPrivately(interaction, textCard(session ? ownerOnlyText : expiredText));
+    if (!session && interaction.message.flags.has(MessageFlags.Ephemeral)) {
+      // Nobody else sees the old view, so it can go away.
+      await interaction.update(toMessage(textCard(expiredText)));
+      deleteReplyLater(interaction, interaction.message);
+      return null;
+    }
+    await notifyPrivately(interaction, textCard(session ? ownerOnlyText : expiredText));
     return null;
   }
 

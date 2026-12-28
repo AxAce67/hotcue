@@ -6,6 +6,7 @@ import { parsePrefixCommand } from "../src/events/messages.js";
 import { CachedLoader, ExpiringCache } from "../src/utils/expiring-cache.js";
 import { formatDuration, parsePosition, trackLink } from "../src/utils/format.js";
 import { KeyedLock } from "../src/utils/keyed-lock.js";
+import { shuffleInPlace } from "../src/utils/shuffle.js";
 import {
   getVideoId,
   isMixUrl,
@@ -136,4 +137,12 @@ describe("settings", () => {
   it("names what is missing", () => {
     expect(() => parseConfig({ ...required, LAVALINK_PASSWORD: "" })).toThrow("LAVALINK_PASSWORD");
   });
+});
+
+it("always changes the order when it shuffles", () => {
+  for (let round = 0; round < 50; round += 1) {
+    expect(shuffleInPlace([1, 2])).toEqual([2, 1]);
+  }
+  expect(shuffleInPlace([1])).toEqual([1]);
+  expect(shuffleInPlace(["a", "a"])).toEqual(["a", "a"]);
 });
