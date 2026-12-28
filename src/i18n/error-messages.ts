@@ -80,8 +80,8 @@ const errorMessages = {
     en: "Enter a volume from 0 to 100"
   },
   QUEUE_EMPTY: {
-    ja: "まだ曲が入っていません\n!play 曲名 または !play URL で再生できます",
-    en: "Nothing is playing right now\nAdd a track with !play <song> or !play <url>"
+    ja: "再生中の曲がありません\n`/play 曲名` で再生できます",
+    en: "Nothing is playing right now\nStart a track with `/play title`"
   },
   PLAYER_NOT_FOUND: {
     ja: "再生プレイヤーが見つかりません\nもう一度再生を始めると解決する場合があります",
@@ -90,6 +90,10 @@ const errorMessages = {
   QUEUE_INDEX_INVALID: {
     ja: "削除する曲が見つかりません\nキューを開き直すと選び直せます",
     en: "That track could not be found\nReopen the queue and select it again"
+  },
+  FAVORITES_FULL: {
+    ja: "お気に入りは500曲までです\n`/favorites` で使わない曲を外すと、また追加できます",
+    en: "You can save up to 500 tracks\nRemove some in `/favorites` to add more"
   },
   SEARCH_PICK_INVALID: {
     ja: "選択した候補が見つかりません\n検索し直すともう一度選べます",

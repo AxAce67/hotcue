@@ -11,6 +11,7 @@ import type {
 import { MusicService } from "../src/queue/music-service.js";
 import { TrackResolver } from "../src/queue/track-resolver.js";
 import { createDatabase } from "../src/storage/database.js";
+import { FavoritesRepository } from "../src/storage/favorites-repository.js";
 import { QueueRepository } from "../src/storage/queue-repository.js";
 import { SettingsRepository } from "../src/storage/settings-repository.js";
 import { StatsRepository } from "../src/storage/stats-repository.js";
@@ -103,6 +104,7 @@ export function createHarness() {
   const queues = new QueueRepository(database);
   const stats = new StatsRepository(database);
   const settings = new SettingsRepository(database);
+  const favorites = new FavoritesRepository(database);
   const player = new FakePlayer();
   const source = new FakeSource();
   const service = new MusicService(queues, stats, settings, player, new TrackResolver(source, silent), silent);
@@ -111,5 +113,5 @@ export function createHarness() {
     const { currentTrack, upcomingTracks } = service.getQueue("guild-1");
     return [currentTrack?.trackId ?? null, ...upcomingTracks.map((track) => track.trackId)];
   };
-  return { database, queues, stats, settings, player, source, service, add, titles };
+  return { database, queues, stats, settings, favorites, player, source, service, add, titles };
 }

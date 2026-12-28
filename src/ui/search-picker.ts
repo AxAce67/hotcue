@@ -4,9 +4,7 @@ import {
   ButtonStyle,
   ContainerBuilder,
   escapeMarkdown,
-  MessageFlags,
-  StringSelectMenuBuilder,
-  StringSelectMenuOptionBuilder
+  MessageFlags
 } from "discord.js";
 import { deleteLater, type CommandContext } from "../commands/context.js";
 import { MusicBotError } from "../errors.js";
@@ -19,6 +17,7 @@ import type { ControlPanelService } from "./control-panel-service.js";
 import { addedHeading, COLORS, trackCard, trackDetails } from "./cards.js";
 import { toMessage, type ComponentInteraction } from "./reply.js";
 import { SessionStore, type Session } from "./sessions.js";
+import { trackMenu } from "./track-menu.js";
 
 const MAX_RESULTS = 8;
 
@@ -111,18 +110,14 @@ export class SearchPicker {
       )
       .addTextDisplayComponents((display) => display.setContent(lines.join("\n")))
       .addActionRowComponents(
-        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId(`searchpick:select:${guildId}`)
-            .setPlaceholder(text.searchPlaceholder)
-            .addOptions(
-              results.map((track, index) =>
-                new StringSelectMenuOptionBuilder()
-                  .setLabel(truncate(`${index + 1}. ${track.title}`, 100))
-                  .setDescription(truncate(trackDetails(track, text), 100))
-                  .setValue(String(index))
-              )
-            )
+        trackMenu(
+          {
+            customId: `searchpick:select:${guildId}`,
+            placeholder: text.searchPlaceholder,
+            tracks: results,
+            value: (_track, index) => String(index)
+          },
+          text
         )
       )
       .addActionRowComponents(

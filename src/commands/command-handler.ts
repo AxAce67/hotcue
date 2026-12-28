@@ -1,10 +1,12 @@
 import { MusicBotError } from "../errors.js";
 import { getMessages, isLanguageCode, type Messages } from "../i18n/messages.js";
 import type { JoinContext, MusicService, QueuePosition } from "../queue/music-service.js";
+import { MAX_FAVORITES, type FavoritesRepository } from "../storage/favorites-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { StatsRepository } from "../storage/stats-repository.js";
 import type { ControlPanelService } from "../ui/control-panel-service.js";
 import { addedHeading, helpCard, playlistCard, statsCard, textCard, trackCard } from "../ui/cards.js";
+import type { FavoritesViewer } from "../ui/favorites-viewer.js";
 import type { QueueViewer } from "../ui/queue-viewer.js";
 import type { SearchPicker } from "../ui/search-picker.js";
 import { formatDuration, parsePosition } from "../utils/format.js";
@@ -32,6 +34,8 @@ export class CommandHandler {
     skip: (context) => this.skip(context),
     stop: (context) => this.stop(context),
     queue: (context) => this.queueViewer.show(context),
+    like: (context) => this.like(context),
+    favorites: (context) => this.favoritesViewer.show(context),
     leave: (context) => this.leave(context)
   };
 
@@ -40,6 +44,8 @@ export class CommandHandler {
     private readonly panel: ControlPanelService,
     private readonly queueViewer: QueueViewer,
     private readonly searchPicker: SearchPicker,
+    private readonly favoritesViewer: FavoritesViewer,
+    private readonly favorites: FavoritesRepository,
     private readonly settings: SettingsRepository,
     private readonly stats: StatsRepository,
     private readonly prefix: string
@@ -175,6 +181,25 @@ export class CommandHandler {
     this.requireVoice(context);
     await this.music.stop(context.guildId);
     await this.updatePanel(context, this.text(context).stopped);
+  }
+
+  /** Everyone has their own list, so this needs no access to the voice channel. */
+  private async like(context: CommandContext): Promise<void> {
+    const { currentTrack } = this.music.getQueue(context.guildId);
+    if (!currentTrack) {
+      throw new MusicBotError("QUEUE_EMPTY");
+    }
+
+    const language = this.settings.getLanguage(context.guildId);
+    const text = getMessages(language);
+    const saved = this.favorites.has(context.userId, currentTrack.url);
+    if (saved) {
+      this.favorites.remove(context.userId, currentTrack.url);
+    } else if (!this.favorites.add(context.userId, currentTrack)) {
+      throw new MusicBotError("FAVORITES_FULL", String(MAX_FAVORITES));
+    }
+    const heading = saved ? text.favoriteRemoved : text.favoriteAdded;
+    await context.respond(trackCard(language, heading, currentTrack), { notice: true });
   }
 
   private async leave(context: CommandContext): Promise<void> {

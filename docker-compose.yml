@@ -1,9 +1,16 @@
 name: hotcue
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   lavalink:
     image: ghcr.io/lavalink-devs/lavalink:4.3.0
     restart: unless-stopped
+    logging: *logging
     environment:
       LAVALINK_PASSWORD: ${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}
     volumes:
@@ -18,6 +25,7 @@ services:
   bot:
     build: .
     restart: unless-stopped
+    logging: *logging
     depends_on:
       lavalink:
         condition: service_healthy
@@ -36,6 +44,9 @@ services:
   resolver:
     build: ./resolver-service
     restart: unless-stopped
+    logging: *logging
+    volumes:
+      - resolver-data:/data
     environment:
       RESOLVER_PUBLIC_BASE_URL: http://resolver:8080
     healthcheck:
@@ -46,3 +57,4 @@ services:
 
 volumes:
   bot-data:
+  resolver-data:

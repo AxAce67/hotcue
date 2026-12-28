@@ -5,15 +5,13 @@ import logging
 import os
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
-import yt_dlp
-from yt_dlp.utils import YoutubeDLError
 
 from errors import ResolverError
+from lookups import lookups
 from models import TrackPayload
 from streams import register_playback_source
 
@@ -29,7 +27,6 @@ DEFAULT_YTDLP_TIMEOUT_SECONDS = 30
 DEFAULT_RESOLVER_CACHE_TTL_SECONDS = 300
 _track_payload_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _playlist_entries_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-_lookups = ThreadPoolExecutor(max_workers=4, thread_name_prefix="yt-dlp")
 CacheValue = TypeVar("CacheValue")
 
 
@@ -129,21 +126,16 @@ def run_yt_dlp(identifier: str, *, flat_playlist: bool = False, playlist_end: in
         arguments.extend(["--format", "bestaudio/best"])
 
     try:
-        return _lookups.submit(extract_info, identifier, arguments).result(timeout=get_yt_dlp_timeout_seconds())
+        payload, message = lookups.extract(identifier, arguments, get_yt_dlp_timeout_seconds())
     except TimeoutError as error:
         raise ResolverError("TIMEOUT", "yt-dlp timed out", 504) from error
-    except YoutubeDLError as error:
-        message = str(error)
+
+    if message is not None:
         logger.warning("yt-dlp failed for %s: %s", identifier, message)
         if any(reason in message.lower() for reason in ("private video", "members-only", "sign in")):
-            raise ResolverError("TRACK_NOT_FOUND", "No playable track found", 404) from error
-        raise ResolverError("UPSTREAM_FAILED", "yt-dlp failed to resolve the request", 502) from error
-
-
-def extract_info(identifier: str, arguments: list[str]) -> dict[str, Any]:
-    """Runs inside this process, because starting yt-dlp anew takes more than a second each time."""
-    with yt_dlp.YoutubeDL({**yt_dlp.parse_options(arguments).ydl_opts, "quiet": True}) as downloader:
-        return downloader.sanitize_info(downloader.extract_info(identifier, download=False)) or {}
+            raise ResolverError("TRACK_NOT_FOUND", "No playable track found", 404)
+        raise ResolverError("UPSTREAM_FAILED", "yt-dlp failed to resolve the request", 502)
+    return payload
 
 
 def map_entries(entries: list[dict[str, Any]], limit: int) -> list[TrackPayload]:

@@ -13,7 +13,10 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 
 - Search by title, or play from a URL or playlist
 - A control panel with buttons for pause, skip, previous, volume, repeat and shuffle
+- Suggestions while you type a title
+- Favorites for each person, on every server
 - View and reorder the queue, and remove tracks
+- Tells the owner of the bot in a direct message when something stays broken
 - Japanese or English, per server
 - The queue survives a restart
 - Leaves after 3 minutes when nobody is there, or 10 minutes after the music ends
@@ -33,6 +36,8 @@ All of them work as slash commands and with the `!` prefix.
 | `/volume <0-100>` | Change the volume, remembered per server |
 | `/repeat` | Switch between off, this track and the whole queue |
 | `/shuffle` | Shuffle |
+| `/like` | Save the current track to your favorites, or remove it again |
+| `/favorites` | Your favorites, to play one, all, or all shuffled |
 | `/queue` | View or reorder the queue, remove tracks |
 | `/join` `/leave` | Join or leave the voice channel |
 | `/lang <ja or en>` | Change the display language |
@@ -52,7 +57,7 @@ Choose a long `LAVALINK_PASSWORD` of your own. The Lavalink port is not publishe
 
 ### resolver-service
 
-resolver-service gets the audio from YouTube with yt-dlp. Docker starts it together with the bot. Lavalink, which is faster at it, does the searching.
+resolver-service gets the audio from YouTube with yt-dlp. Docker starts it together with the bot. New versions of yt-dlp are installed by themselves once they are a day old. Lavalink, which is faster at it, does the searching.
 
 Without Docker, start it separately and set `RESOLVER_ENABLED=true` in `.env`. See [resolver-service](resolver-service/README.md) for how to run it and its settings. The bot also works without it, but many videos will not play.
 

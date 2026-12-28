@@ -51,6 +51,10 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
     }
   }
 
+  isReady(): boolean {
+    return this.shoukaku.getIdealNode() !== undefined;
+  }
+
   hasConnection(guildId: string): boolean {
     return this.shoukaku.players.has(guildId);
   }

@@ -44,6 +44,11 @@ export class ResolverClient {
     private readonly timeoutMs: number
   ) {}
 
+  async isHealthy(): Promise<boolean> {
+    const response = await fetch(new URL("/health", this.baseUrl), { signal: AbortSignal.timeout(5000) });
+    return response.ok;
+  }
+
   async search(query: string, limit = 10): Promise<ResolvedTrack[]> {
     return (await this.post("/v1/search", { query, limit }, tracksSchema)).tracks;
   }

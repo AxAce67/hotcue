@@ -30,6 +30,8 @@ All of these are optional environment variables:
 - `YTDLP_EXTRACTOR_ARGS` (optional, use `||` to separate multiple entries)
 - `YTDLP_SLEEP_INTERVAL_SECONDS` (optional)
 - `RESOLVER_PUBLIC_BASE_URL` (optional, defaults to `http://127.0.0.1:8080`)
+- `YTDLP_UPDATE_DIR` (keeps newer versions of `yt-dlp` here and checks for them twice a day; Docker sets it, and
+  `<folder>/current` must then be in `PYTHONPATH`)
 - `RESOLVER_STREAM_TTL_SECONDS` (optional, defaults to 5 hours)
 
 If YouTube starts returning `Sign in to confirm you're not a bot`, export a `cookies.txt`

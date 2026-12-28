@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { createDatabase } from "../src/storage/database.js";
+import { FavoritesRepository, MAX_FAVORITES } from "../src/storage/favorites-repository.js";
 import { QueueRepository } from "../src/storage/queue-repository.js";
 import { SettingsRepository } from "../src/storage/settings-repository.js";
 import { createEmptyQueueState } from "../src/types/music.js";
@@ -65,6 +66,25 @@ it("opens a database from the previous version and keeps its data", () => {
   expect(settings.getLanguage("guild-1")).toBe("en");
   expect(settings.getVolume("guild-1")).toBe(30);
   database.close();
+});
+
+it("keeps favorites per person, newest first and once each", () => {
+  const favorites = new FavoritesRepository(createDatabase(":memory:"));
+  const track = makeTrack("a", { author: "Artist" });
+  favorites.add("user-1", track);
+  favorites.add("user-1", makeTrack("b"));
+  favorites.add("user-1", { ...track, url: "https://youtu.be/a" });
+  expect(favorites.list("user-1").map(({ trackId }) => trackId)).toEqual(["b", "a"]);
+  expect(favorites.list("user-1")[1]).toMatchObject({ author: "Artist", url: track.url });
+  expect(favorites.has("user-1", "https://youtu.be/a?si=x")).toBe(true);
+  expect(favorites.list("user-2")).toEqual([]);
+  favorites.remove("user-1", track.url);
+  expect(favorites.has("user-1", track.url)).toBe(false);
+
+  for (let index = 1; index < MAX_FAVORITES; index += 1) {
+    favorites.add("user-1", makeTrack(`x${index}`));
+  }
+  expect(favorites.add("user-1", makeTrack("one-more"))).toBe(false);
 });
 
 it("allows one instance and replaces a stale lock", () => {

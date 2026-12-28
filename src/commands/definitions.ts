@@ -28,6 +28,8 @@ const descriptions = {
   skip: { ja: "現在の曲をスキップします。", en: "Skip the current track." },
   stop: { ja: "再生を停止し、キューを消去します。", en: "Stop playback and clear the queue." },
   queue: { ja: "現在のキューを表示します。", en: "Show the queue." },
+  like: { ja: "今の曲をお気に入りに入れます。もう一度使うと外します。", en: "Save or unsave the current track." },
+  favorites: { ja: "お気に入りの曲を表示します。", en: "Show your saved tracks." },
   leave: { ja: "VCから退出します。", en: "Leave the voice channel." }
 } satisfies Record<string, CommandText>;
 
@@ -37,9 +39,17 @@ export function isCommandName(value: string): value is CommandName {
   return Object.hasOwn(descriptions, value);
 }
 
-const options: Partial<Record<CommandName, { name: string; text: CommandText; choices?: { name: string; value: string }[] }>> = {
-  play: { name: "query", text: { ja: "URL または検索語", en: "URL or search text" } },
-  playnext: { name: "query", text: { ja: "URL または検索語", en: "URL or search text" } },
+interface CommandOption {
+  name: string;
+  text: CommandText;
+  choices?: { name: string; value: string }[];
+  /** Offers tracks while the user is typing. */
+  autocomplete?: boolean;
+}
+
+const options: Partial<Record<CommandName, CommandOption>> = {
+  play: { name: "query", text: { ja: "曲名または URL", en: "Title or URL" }, autocomplete: true },
+  playnext: { name: "query", text: { ja: "曲名または URL", en: "Title or URL" }, autocomplete: true },
   seek: { name: "position", text: { ja: "位置（例 1:30）", en: "Position, for example 1:30" } },
   volume: { name: "percent", text: { ja: "0 から 100", en: "0 to 100" } },
   playlist: { name: "query", text: { ja: "YouTubeプレイリストURL", en: "YouTube playlist URL" } },
@@ -76,6 +86,7 @@ export const slashCommandDefinitions: RESTPostAPIChatInputApplicationCommandsJSO
         .setDescriptionLocalizations({ "en-US": option.text.en, "en-GB": option.text.en })
         .setRequired(true)
         .addChoices(...(option.choices ?? []))
+        .setAutocomplete(option.autocomplete ?? false)
     );
   }
   return command.toJSON();

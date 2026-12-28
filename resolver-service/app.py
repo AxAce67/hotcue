@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
@@ -11,8 +12,10 @@ from starlette.background import BackgroundTask
 from starlette.responses import Response, StreamingResponse
 
 from errors import ResolverError
+from lookups import lookups
 from models import HealthResponse, PlaylistTracksResponse, ResolvePlaylistRequest, ResolveRequest, SearchRequest, TracksResponse
 from streams import get_playback_source
+from updater import start_updater
 from youtube import get_stream_command, resolve_playlist, resolve_track, search_tracks
 
 
@@ -28,7 +31,17 @@ configure_logging()
 
 UPSTREAM_TIMEOUT_SECONDS = 10
 
-app = FastAPI(title="HotCue Resolver Service", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await asyncio.to_thread(start_updater)
+    # Also starts the first lookup process, so that the first track does not have to wait for it.
+    version = await asyncio.to_thread(lookups.get_version)
+    logging.getLogger("resolver").info("Using yt-dlp %s", version)
+    yield
+
+
+app = FastAPI(title="HotCue Resolver Service", version="0.1.0", lifespan=lifespan)
 
 
 @app.exception_handler(ResolverError)

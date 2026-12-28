@@ -56,6 +56,18 @@ export function createDatabase(databaseUrl: string): DatabaseSync {
       first_played_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS favorites (
+      user_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      track_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      author TEXT,
+      duration_ms INTEGER NOT NULL,
+      artwork_url TEXT,
+      added_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, url)
+    );
+
     INSERT OR IGNORE INTO bot_stats (id, total_play_count) VALUES (1, 0);
   `);
 

@@ -9,6 +9,7 @@ import type { GuildQueueState, QueueTrack, ResolvedTrack } from "../types/music.
 import { KeyedLock } from "../utils/keyed-lock.js";
 import { PlaylistLoads, type PlaylistLoad } from "./playlist-loads.js";
 import type { TrackResolver } from "./track-resolver.js";
+import { shuffleInPlace } from "../utils/shuffle.js";
 
 const PREFETCH_COUNT = 3;
 const FIRST_PLAYLIST_PAGE = 25;
@@ -36,6 +37,7 @@ interface MusicServiceEvents {
   trackAdvanced: [guildId: string];
   queueEnded: [guildId: string];
   trackUnplayable: [guildId: string, track: QueueTrack];
+  trackFinished: [guildId: string];
   disconnected: [guildId: string];
 }
 
@@ -133,6 +135,13 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   ): Promise<EnqueueResult> {
     this.prepare(context.guildId, track);
     return this.enqueue(context, [track], requestedBy, position);
+  }
+
+  async enqueueTracks(context: JoinContext, tracks: ResolvedTrack[], requestedBy: string): Promise<EnqueueResult> {
+    if (tracks[0]) {
+      this.prepare(context.guildId, tracks[0]);
+    }
+    return this.enqueue(context, tracks, requestedBy, "end");
   }
 
   async enqueuePlaylist(
@@ -520,6 +529,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       const state = this.getQueue(guildId);
       if (state.currentTrack && this.playbackIds.get(guildId) === playbackId) {
         this.retriedTracks.delete(guildId);
+        this.emit("trackFinished", guildId);
         await this.advance(state);
       }
     });
@@ -638,12 +648,5 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     void this.lock.run(guildId, action).catch((error) => {
       this.logger.error({ err: error, guildId }, `Failed to ${purpose}`);
     });
-  }
-}
-
-function shuffleInPlace<T>(items: T[]): void {
-  for (let index = items.length - 1; index > 0; index -= 1) {
-    const other = Math.floor(Math.random() * (index + 1));
-    [items[index], items[other]] = [items[other]!, items[index]!];
   }
 }

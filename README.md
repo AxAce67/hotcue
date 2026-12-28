@@ -13,7 +13,10 @@
 
 - 曲名での検索と、URL やプレイリストからの再生
 - 操作パネルのボタンで、一時停止、スキップ、前の曲、音量、リピート、シャッフル
+- 曲名の入力中に候補を表示
+- 人ごとのお気に入り（どのサーバーでも使えます）
 - キューの表示、順番の変更、曲の削除
+- 不調が続くと、bot の持ち主に DM で知らせます
 - 日本語と英語の切り替え（サーバーごと）
 - 再起動しても残るキュー
 - だれもいなくなって 3 分、または曲が終わって 10 分たつと自動で退出
@@ -33,6 +36,8 @@
 | `/volume <0〜100>` | 音量を変更（サーバーごとに記憶） |
 | `/repeat` | オフ、この曲、キュー全体の順に切り替え |
 | `/shuffle` | シャッフル |
+| `/like` | 今の曲をお気に入りに保存（もう一度で外す） |
+| `/favorites` | お気に入りの一覧。まとめて、またはシャッフルして再生 |
 | `/queue` | キューの表示、順番の変更、削除 |
 | `/join` `/leave` | ボイスチャンネルに参加、退出 |
 | `/lang <ja または en>` | 表示言語を変更 |
@@ -52,7 +57,7 @@ docker compose exec bot node dist/scripts/register-commands.js   # 最初の 1 �
 
 ### resolver-service
 
-YouTube の音は、yt-dlp を使う resolver-service が取ってきます。Docker で動かすときは自動で一緒に起動します。検索は速い Lavalink が受け持ちます。
+YouTube の音は、yt-dlp を使う resolver-service が取ってきます。Docker で動かすときは自動で一緒に起動します。yt-dlp の新しい版は、公開から1日たつと自動で入ります。検索は速い Lavalink が受け持ちます。
 
 Docker を使わないときは別に起動し、`.env` で `RESOLVER_ENABLED=true` にしてください。起動の仕方と設定は [resolver-service](resolver-service/README.md) にあります。オフでも動きますが、再生できない動画が多くなります。
 

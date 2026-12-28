@@ -17,8 +17,10 @@ const PANEL_ACTIONS = [
   "repeat",
   "volumedown",
   "volumeup",
-  "queue",
   "shuffle",
+  "like",
+  "queue",
+  "favorites",
   "leave"
 ] as const;
 export type PanelAction = (typeof PANEL_ACTIONS)[number];
@@ -111,8 +113,12 @@ function buildButtons({ state, volume, hasPrevious }: PanelView, text: Messages)
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       button("volumedown", "🔉", null, volume > 0),
       button("volumeup", "🔊", null, volume < 100),
+      button("shuffle", "🔀", null, state.upcomingTracks.length > 1),
+      button("like", "❤️", null, hasTrack)
+    ),
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       button("queue", null, text.buttonQueue),
-      button("shuffle", null, text.buttonShuffle, state.upcomingTracks.length > 1),
+      button("favorites", null, text.buttonFavorites),
       button("leave", null, text.buttonLeave)
     )
   ];

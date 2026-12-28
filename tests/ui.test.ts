@@ -7,6 +7,7 @@ import { ControlPanelService } from "../src/ui/control-panel-service.js";
 import { helpCard, statsCard, trackCard } from "../src/ui/cards.js";
 import { buildControlPanel, parsePanelButtonId, toCommand } from "../src/ui/control-panel.js";
 import { QueueViewer } from "../src/ui/queue-viewer.js";
+import { FavoritesViewer } from "../src/ui/favorites-viewer.js";
 import type { ComponentInteraction } from "../src/ui/reply.js";
 import { SearchPicker } from "../src/ui/search-picker.js";
 import { createHarness, makeTrack, silent } from "./helpers.js";
@@ -29,7 +30,7 @@ function describePanel(changes: Partial<GuildQueueState>, language: LanguageCode
 describe("control panel", () => {
   it("reads its own button ids only", () => {
     const actions = describePanel({}).buttons.map((button) => parsePanelButtonId(button.custom_id));
-    expect(actions).toHaveLength(10);
+    expect(actions).toHaveLength(12);
     expect(actions).not.toContain(null);
     expect(parsePanelButtonId("queueview:next:g")).toBeNull();
   });
@@ -191,6 +192,34 @@ describe("queue and search messages", () => {
     await viewer.handle(asInteraction(close));
     expect(close.deferUpdate).toHaveBeenCalledOnce();
     expect(close.deleteReply).toHaveBeenCalledOnce();
+  });
+
+  it("plays, removes and pages through favorites", async () => {
+    const { favorites, service, settings, titles } = createHarness();
+    for (let index = 0; index < 12; index += 1) {
+      favorites.add("user-1", makeTrack(`t${index}`));
+    }
+    const viewer = new FavoritesViewer(service, noPanel, favorites, settings);
+    const list = createContext();
+    await viewer.show(list);
+    const shown = JSON.stringify(vi.mocked(list.respond).mock.calls[0]![0].toJSON());
+    expect(shown).toContain("Track t11");
+    expect(shown).not.toContain("Track t1\\");
+
+    const press = async (action: string, values?: string[]) => {
+      const interaction = createInteraction(`favorites:${action}:guild-1`, values);
+      await viewer.handle(asInteraction(interaction));
+      return interaction;
+    };
+    await press("select", [makeTrack("t5").url]);
+    await press("play");
+    expect(titles()).toEqual(["t5"]);
+    await press("select", [makeTrack("t5").url]);
+    await press("remove");
+    expect(favorites.list("user-1")).toHaveLength(11);
+    await press("all");
+    expect(titles()).toHaveLength(12);
+    expect(titles().slice(0, 3)).toEqual(["t5", "t11", "t10"]);
   });
 
   it("plays the picked search result", async () => {

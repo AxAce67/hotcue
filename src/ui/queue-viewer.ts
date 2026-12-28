@@ -2,21 +2,18 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ContainerBuilder,
-  StringSelectMenuBuilder,
-  StringSelectMenuOptionBuilder
+  ContainerBuilder
 } from "discord.js";
 import type { CommandContext } from "../commands/context.js";
 import { getMessages } from "../i18n/messages.js";
 import type { MusicService } from "../queue/music-service.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
-import { formatDuration, trackLink, trackTitle, truncate } from "../utils/format.js";
-import { COLORS, formatLength, trackCard, trackDetails } from "./cards.js";
+import { formatDuration, trackLink } from "../utils/format.js";
+import { COLORS, trackCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
 import { replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 import { SessionStore, type Session } from "./sessions.js";
-
-const PAGE_SIZE = 10;
+import { paginate, trackLines, trackMenu } from "./track-menu.js";
 
 interface QueueSession extends Session {
   page: number;
@@ -104,17 +101,11 @@ export class QueueViewer {
     const { guildId, selected } = session;
     const text = getMessages(this.settings.getLanguage(guildId));
     const { currentTrack, upcomingTracks } = this.music.getQueue(guildId);
-    const pageCount = Math.max(1, Math.ceil(upcomingTracks.length / PAGE_SIZE));
-    session.page = Math.min(Math.max(session.page, 0), pageCount - 1);
-    const firstIndex = session.page * PAGE_SIZE;
-    const tracks = upcomingTracks.slice(firstIndex, firstIndex + PAGE_SIZE);
+    const page = paginate(upcomingTracks, session.page);
+    const { pageCount, items: tracks } = page;
+    session.page = page.page;
     const totalMs = upcomingTracks.reduce((sum, track) => sum + track.durationMs, 0);
 
-    const lines = tracks.map((track, offset) => {
-      const index = firstIndex + offset;
-      const line = `${index + 1}. ${trackTitle(track, 50)}  \`${formatLength(track.durationMs, text)}\``;
-      return selected?.index === index ? `**${line}**` : line;
-    });
     const heading = [`## ${text.queueTitle}`];
     if (currentTrack) {
       heading.push(`${text.panelPlaying}  **${trackLink(currentTrack, 60)}**`);
@@ -129,25 +120,22 @@ export class QueueViewer {
       .addTextDisplayComponents((display) => display.setContent(heading.join("\n")))
       .addTextDisplayComponents((display) =>
         display.setContent(
-          tracks.length > 0 ? `${lines.join("\n")}\n-# ${summary.join(" ・ ")}` : text.queueEmpty
+          tracks.length > 0 ? `${trackLines(page, selected?.index, text)}\n-# ${summary.join(" ・ ")}` : text.queueEmpty
         )
       );
 
     if (tracks.length > 0) {
       card.addActionRowComponents(
-        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId(`queueview:select:${guildId}`)
-            .setPlaceholder(text.queueSelectPlaceholder)
-            .addOptions(
-              tracks.map((track, offset) =>
-                new StringSelectMenuOptionBuilder()
-                  .setLabel(truncate(`${firstIndex + offset + 1}. ${track.title}`, 100))
-                  .setDescription(truncate(trackDetails(track, text), 100))
-                  .setValue(`${firstIndex + offset}:${track.trackId}`)
-                  .setDefault(selected?.index === firstIndex + offset)
-              )
-            )
+        trackMenu(
+          {
+            customId: `queueview:select:${guildId}`,
+            placeholder: text.queueSelectPlaceholder,
+            tracks,
+            firstIndex: page.firstIndex,
+            selectedIndex: selected?.index,
+            value: (track, index) => `${index}:${track.trackId}`
+          },
+          text
         )
       );
     }

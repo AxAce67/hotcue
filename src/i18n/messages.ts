@@ -17,6 +17,16 @@ const ja = {
 
   trackUnplayable: (title: string) =>
     `**${title}** を再生できませんでした\nYouTube が再生を許可していない可能性があります。別の動画で試してください`,
+  problem: {
+    lavalink: "**HotCue の再生サーバー（Lavalink）に数分間つながりません**\n曲を流せない状態です。Lavalink の記録を確認してください",
+    resolver: "**HotCue の曲の取得サービス（resolver）が数分間応答しません**\n曲を流せない状態です。resolver の記録を確認してください",
+    playback: "**違う曲が3曲続けて再生できませんでした**\nYouTube 側の変更か、アクセスの制限が考えられます。resolver の記録を確認してください"
+  },
+  problemSolved: {
+    lavalink: "再生サーバー（Lavalink）につながりました",
+    resolver: "曲の取得サービス（resolver）が動き出しました",
+    playback: "曲がまた再生できるようになりました"
+  },
   trackSkipped: "スキップしました",
   previousTrack: "前の曲に戻りました",
   paused: "一時停止しました",
@@ -46,7 +56,7 @@ const ja = {
   panelVolume: (volume: number) => `音量 ${volume}%`,
   panelRepeat: { off: "", track: "この曲をリピート", queue: "キューをリピート" },
   buttonQueue: "キュー",
-  buttonShuffle: "シャッフル",
+  buttonFavorites: "お気に入り",
   buttonResume: "再開",
   buttonLeave: "退出",
   live: "ライブ",
@@ -65,6 +75,19 @@ const ja = {
   queueRemoved: "キューから削除しました",
   close: "閉じる",
 
+  favoritesTitle: "お気に入り",
+  favoritesEmpty: "まだ曲がありません。曲が流れているときに、パネルの ❤️ を押すと保存できます",
+  favoritesSelectPlaceholder: "曲を選んで、流すか外す",
+  favoritesPlay: "流す",
+  favoritesRemove: "外す",
+  favoritesPlayAll: "すべて流す",
+  favoritesPlayShuffled: "シャッフルして流す",
+  favoritesQueued: (count: number) => `お気に入りの${count}曲をキューに追加しました`,
+  favoritesExpired: "このお気に入り表示は期限が切れました。`/favorites` で開き直してください",
+  favoritesOwnerOnly: "このお気に入り表示は、開いた人だけが操作できます",
+  favoriteAdded: "お気に入りに入れました",
+  favoriteRemoved: "お気に入りから外しました",
+
   searchTitle: (query: string) => `「${query}」の検索結果`,
   searchPlaceholder: "流す曲を選ぶ",
   searchExpired: "この検索結果は期限が切れました。もう一度検索してください",
@@ -77,11 +100,12 @@ const ja = {
   statsUniqueTracks: "流した曲の種類",
 
   helpTitle: "HotCue の使い方",
-  helpIntro: "ボイスチャンネルに入って `/play 曲名` と入力し、出てきた候補から曲を選びます。",
+  helpIntro: "ボイスチャンネルに入って `/play 曲名` と入力し、出てきた候補から曲を選びます。候補は入力中にも出ます。",
   helpSections: [
     ["曲を流す", "`/play` 曲名か URL で再生\n`/playnext` 今の曲の次に流す\n`/playlist` プレイリストをまとめて追加"],
     ["操作する", "`/pause` 一時停止と再開\n`/skip` `/previous` 次の曲、前の曲\n`/seek` 好きな位置へ移動\n`/volume` 音量\n`/repeat` リピートの切り替え\n`/stop` 止めてキューを空にする"],
     ["キュー", "`/queue` 一覧、順番の変更、削除\n`/shuffle` シャッフル"],
+    ["お気に入り", "`/like` 今の曲を保存、もう一度で外す\n`/favorites` 一覧からまとめて再生"],
     ["そのほか", "`/join` `/leave` 参加と退出\n`/lang` 表示言語\n`/stats` 利用状況"]
   ],
   helpPrefix: (prefix: string) => `\`${prefix}play\` のように、\`/\` の代わりに \`${prefix}\` でも使えます`
@@ -102,6 +126,16 @@ const en: Messages = {
 
   trackUnplayable: (title) =>
     `Could not play **${title}**\nYouTube may not allow it to be played here. Please try another video`,
+  problem: {
+    lavalink: "**HotCue has not reached Lavalink for a few minutes**\nNo music can play. Please look at the Lavalink log",
+    resolver: "**The resolver of HotCue has not answered for a few minutes**\nNo music can play. Please look at the resolver log",
+    playback: "**Three different tracks in a row could not be played**\nYouTube may have changed something or limited access. Please look at the resolver log"
+  },
+  problemSolved: {
+    lavalink: "HotCue is connected to Lavalink again",
+    resolver: "The resolver is working again",
+    playback: "Tracks play again"
+  },
   trackSkipped: "Skipped",
   previousTrack: "Went back one track",
   paused: "Paused",
@@ -131,7 +165,7 @@ const en: Messages = {
   panelVolume: (volume) => `Volume ${volume}%`,
   panelRepeat: { off: "", track: "Repeating this track", queue: "Repeating the queue" },
   buttonQueue: "Queue",
-  buttonShuffle: "Shuffle",
+  buttonFavorites: "Favorites",
   buttonResume: "Resume",
   buttonLeave: "Leave",
   live: "Live",
@@ -150,6 +184,19 @@ const en: Messages = {
   queueRemoved: "Removed from the queue",
   close: "Close",
 
+  favoritesTitle: "Favorites",
+  favoritesEmpty: "Nothing saved yet. Press ❤️ on the panel while a track is playing to save it",
+  favoritesSelectPlaceholder: "Choose a track to play or remove",
+  favoritesPlay: "Play",
+  favoritesRemove: "Remove",
+  favoritesPlayAll: "Play all",
+  favoritesPlayShuffled: "Play shuffled",
+  favoritesQueued: (count) => `Added ${count === 1 ? "1 track" : `${count} tracks`} from your favorites`,
+  favoritesExpired: "This view has expired. Open it again with `/favorites`",
+  favoritesOwnerOnly: "Only the person who opened these favorites can use them",
+  favoriteAdded: "Added to your favorites",
+  favoriteRemoved: "Removed from your favorites",
+
   searchTitle: (query) => `Results for "${query}"`,
   searchPlaceholder: "Choose a track to play",
   searchExpired: "These results have expired. Please search again",
@@ -162,11 +209,12 @@ const en: Messages = {
   statsUniqueTracks: "Different tracks",
 
   helpTitle: "How to use HotCue",
-  helpIntro: "Join a voice channel, enter `/play title` and choose a track from the results.",
+  helpIntro: "Join a voice channel, enter `/play title` and choose a track. Suggestions appear while you type.",
   helpSections: [
     ["Play", "`/play` a title or URL\n`/playnext` play it after the current track\n`/playlist` add a whole playlist"],
     ["Control", "`/pause` pause or resume\n`/skip` `/previous` next or previous track\n`/seek` move to a position\n`/volume` change the volume\n`/repeat` change the repeat mode\n`/stop` stop and clear the queue"],
     ["Queue", "`/queue` view, reorder or remove\n`/shuffle` shuffle"],
+    ["Favorites", "`/like` save or unsave the current track\n`/favorites` view and play them"],
     ["More", "`/join` `/leave` join or leave\n`/lang` display language\n`/stats` statistics"]
   ],
   helpPrefix: (prefix) => `You can also use \`${prefix}\` instead of \`/\`, as in \`${prefix}play\``
