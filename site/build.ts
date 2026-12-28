@@ -36,7 +36,7 @@ function page(lang: Lang, route: string, title: string, description: string, bod
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${t.title}">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/img/icon-96.png">
+<link rel="icon" href="/img/favicon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 <link rel="stylesheet" href="/style.css">
 </head>
