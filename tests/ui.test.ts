@@ -58,6 +58,10 @@ describe("control panel", () => {
     expect(buttons[0]).toMatchObject({ label: "Resume", disabled: false });
   });
 
+  it("says in the panel why the bot left", () => {
+    expect(JSON.stringify(describePanel({}, "en", { isConnected: false, note: "Nobody was there" }))).toContain("Nobody was there");
+  });
+
   it("offers to add a track when nothing plays, and to leave only when connected", () => {
     const labels = (isConnected: boolean) => describePanel({}, "en", { isConnected }).buttons.map(({ label }) => label);
     expect(labels(true)).toEqual(["Add a track", "Favorites", "History", "Leave"]);

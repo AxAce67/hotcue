@@ -220,7 +220,10 @@ export class CommandHandler {
     this.requireVoice(context);
     await this.panel.remove(context.guildId);
     await this.music.leave(context.guildId);
-    await this.notify(context, this.text(context).leftVoice);
+    await this.panel.moveToBottom(context.guildId, context.channel);
+    if (context.source !== "button") {
+      await this.notify(context, this.text(context).leftVoice);
+    }
   }
 
   private async setLanguage(context: CommandContext, language: string): Promise<void> {

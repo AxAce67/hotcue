@@ -116,7 +116,8 @@ async def try_open_upstream_stream(source, request: Request) -> Response | None:
         await client.aclose()
         return Response(status_code=status_code, headers=response_headers)
 
-    byte_iterator = upstream.aiter_raw(chunk_size=65536)
+    # YouTube sends slowly, so waiting for full chunks would delay the start.
+    byte_iterator = upstream.aiter_raw()
     try:
         first_chunk = await asyncio.wait_for(anext(byte_iterator), timeout=5)
     except StopAsyncIteration:

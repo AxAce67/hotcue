@@ -9,12 +9,9 @@ import { toMessage, type ComponentInteraction } from "./reply.js";
 /** The first message on a new server. */
 export function welcomeCard(language: LanguageCode): ContainerBuilder {
   const text = getMessages(language);
-  const steps = text.welcomeSteps.map((step, index) => `${index + 1}. ${step}`);
   return new ContainerBuilder()
     .setAccentColor(COLORS.brand)
-    .addTextDisplayComponents((display) =>
-      display.setContent([`## ${text.welcomeTitle}`, text.welcomeIntro, "", ...steps, "", `-# ${text.welcomeNote}`].join("\n"))
-    )
+    .addTextDisplayComponents((display) => display.setContent(`### ${text.welcomeTitle}\n${text.welcomeIntro}`))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         addTrackButton(text, ButtonStyle.Primary),

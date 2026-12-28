@@ -42,6 +42,9 @@ plugins:
         searching: false
 
 logging:
+  # The requests contain voice tokens.
+  request:
+    enabled: false
   level:
     root: INFO
     lavalink: INFO

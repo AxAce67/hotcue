@@ -1,4 +1,4 @@
-import { ChannelType, PermissionFlagsBits, type Client, type Guild, type GuildTextBasedChannel } from "discord.js";
+import { ChannelType, MessageFlags, PermissionFlagsBits, type Client, type Guild, type GuildTextBasedChannel } from "discord.js";
 import type pino from "pino";
 import type { HistoryRepository } from "../storage/history-repository.js";
 import { toLanguage } from "../storage/settings-repository.js";
@@ -8,7 +8,10 @@ import { welcomeCard } from "../ui/welcome.js";
 export function registerWelcome(client: Client, history: HistoryRepository, logger: pino.Logger): void {
   client.on("guildCreate", async (guild) => {
     try {
-      await findChannel(guild)?.send(toMessage(welcomeCard(toLanguage(guild.preferredLocale))));
+      const { components } = toMessage(welcomeCard(toLanguage(guild.preferredLocale)));
+      // Everybody can see the message, so it must not ring their phones.
+      const flags = [MessageFlags.IsComponentsV2, MessageFlags.SuppressNotifications] as const;
+      await findChannel(guild)?.send({ components, flags });
     } catch (error) {
       logger.warn({ err: error, guildId: guild.id }, "Could not send the welcome message");
     }

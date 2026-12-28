@@ -32,6 +32,8 @@ export interface PanelView {
   hasPrevious: boolean;
   isConnected: boolean;
   autoplay: boolean;
+  /** Why the music stopped, if the bot did it by itself. */
+  note?: string;
 }
 
 export function parsePanelButtonId(customId: string): PanelAction | null {
@@ -49,9 +51,8 @@ export function buildControlPanel(view: PanelView, language: LanguageCode): Cont
   } else {
     const kept = state.upcomingTracks.length > 0;
     const title = kept ? text.panelKeptTitle : text.panelIdleTitle;
-    card.addTextDisplayComponents((display) =>
-      display.setContent(`### ${title}\n${kept ? text.panelKeptHint : text.panelIdleHint}`)
-    );
+    const lines = [`### ${title}`, ...(view.note ? [view.note] : []), kept ? text.panelKeptHint : text.panelIdleHint];
+    card.addTextDisplayComponents((display) => display.setContent(lines.join("\n")));
   }
 
   if (state.upcomingTracks.length > 0) {

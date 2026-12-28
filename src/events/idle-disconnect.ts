@@ -4,7 +4,6 @@ import { getMessages } from "../i18n/messages.js";
 import type { MusicService } from "../queue/music-service.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { ControlPanelService } from "../ui/control-panel-service.js";
-import { sendStatus } from "./send-status.js";
 
 const IDLE_TIMEOUT_MS = 3 * 60_000;
 const FINISHED_TIMEOUT_MS = 10 * 60_000;
@@ -27,9 +26,8 @@ export function registerIdleDisconnect(
 
   const leave = async (guildId: string, reason: "autoLeftIdle" | "autoLeftFinished") => {
     logger.info({ guildId, reason }, "Leaving the voice channel");
-    const { textChannelId } = await music.disconnectKeepingQueue(guildId);
-    await panel.refresh(guildId);
-    await sendStatus(client, textChannelId, getMessages(settings.getLanguage(guildId))[reason], logger);
+    await music.disconnectKeepingQueue(guildId);
+    await panel.showNote(guildId, getMessages(settings.getLanguage(guildId))[reason]);
   };
 
   const schedule = (timers: Map<string, NodeJS.Timeout>, guildId: string, delay: number, action: () => Promise<void>) => {

@@ -14,7 +14,7 @@ const ja = {
 
   vcJoined: "ボイスチャンネルに参加しました",
   leftVoice: "ボイスチャンネルから退出しました",
-  autoLeftIdle: "だれもいなくなったので、ボイスチャンネルから退出しました。キューは残っています",
+  autoLeftIdle: "だれもいなくなったので、ボイスチャンネルから退出しました",
   autoLeftFinished: "しばらく曲がなかったので、ボイスチャンネルから退出しました",
 
   trackUnplayable: (title: string) =>
@@ -86,10 +86,8 @@ const ja = {
   settingsLanguage: "表示言語",
   autoplaySet: { on: "自動再生をオンにしました。キューが空になったら、似た曲が続きます", off: "自動再生をオフにしました" },
 
-  welcomeTitle: "HotCue です。よろしくお願いします",
-  welcomeIntro: "ボイスチャンネルで音楽を流します。",
-  welcomeSteps: ["ボイスチャンネルに入る", "下の「曲を追加」を押して、曲名を入れる", "出てきた候補から選ぶ"],
-  welcomeNote: "`/play 曲名` でも流せます",
+  welcomeTitle: "HotCue を追加しました",
+  welcomeIntro: "ボイスチャンネルに入って「曲を追加」を押すと、音楽が流れます",
 
   queueTitle: "キュー",
   queueShuffle: "シャッフル",
@@ -164,7 +162,7 @@ const en: Messages = {
 
   vcJoined: "Joined the voice channel",
   leftVoice: "Left the voice channel",
-  autoLeftIdle: "Left the voice channel because nobody was there. The queue is still saved",
+  autoLeftIdle: "Left the voice channel because nobody was there",
   autoLeftFinished: "Left the voice channel because nothing was playing for a while",
 
   trackUnplayable: (title) =>
@@ -236,10 +234,8 @@ const en: Messages = {
   settingsLanguage: "Display language",
   autoplaySet: { on: "Autoplay is on. Similar tracks follow when the queue runs out", off: "Autoplay is off" },
 
-  welcomeTitle: "Hello, this is HotCue",
-  welcomeIntro: "I play music in your voice channels.",
-  welcomeSteps: ["Join a voice channel", "Press Add a track below and enter a title", "Choose from the results"],
-  welcomeNote: "You can also use `/play title`",
+  welcomeTitle: "HotCue is ready",
+  welcomeIntro: "Join a voice channel and press Add a track to play music",
 
   queueTitle: "Queue",
   queueShuffle: "Shuffle",

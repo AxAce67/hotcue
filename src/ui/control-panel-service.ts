@@ -16,6 +16,7 @@ import { toMessage } from "./reply.js";
 export class ControlPanelService {
   private readonly lock = new KeyedLock();
   private readonly lastContent = new Map<string, string>();
+  private readonly notes = new Map<string, string>();
   private refreshTimer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -27,6 +28,12 @@ export class ControlPanelService {
 
   async refresh(guildId: string): Promise<void> {
     await this.run(guildId, () => this.update(guildId));
+  }
+
+  /** Shows a sentence in the panel until the bot joins a voice channel again. */
+  async showNote(guildId: string, note: string): Promise<void> {
+    this.notes.set(guildId, note);
+    await this.moveToBottom(guildId);
   }
 
   /** Sends the panel again so that it is the newest message, unless it already is. */
@@ -123,13 +130,18 @@ export class ControlPanelService {
   }
 
   private render(guildId: string) {
+    const isConnected = this.music.getConnectedGuildIds().includes(guildId);
+    if (isConnected) {
+      this.notes.delete(guildId);
+    }
     const view = {
       state: this.music.getQueue(guildId),
       positionMs: this.music.getPlaybackPosition(guildId),
       volume: this.settings.getVolume(guildId),
       hasPrevious: this.music.hasPrevious(guildId),
-      isConnected: this.music.getConnectedGuildIds().includes(guildId),
-      autoplay: this.settings.hasAutoplay(guildId)
+      isConnected,
+      autoplay: this.settings.hasAutoplay(guildId),
+      note: this.notes.get(guildId)
     };
     return toMessage(buildControlPanel(view, this.settings.getLanguage(guildId)));
   }
