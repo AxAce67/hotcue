@@ -14,36 +14,40 @@ const link = (href: string, text: string) => `<a href="${href}">${text}</a>`;
 const issues = `${REPO}/issues`;
 
 const ja = {
-  title: "HotCue｜Discord で音楽を流す bot",
-  description: "曲名を入れて選ぶと、Discord のボイスチャンネルで音楽が流れます。操作はボタンでできます。無料の Discord bot です。",
-  h1: "ボイスチャンネルに、<br>好きな曲を。",
-  lead: "曲名を入れて選ぶと、Discord のボイスチャンネルで流れます。一時停止も曲の追加も、チャットに出るパネルのボタンでできます。",
+  title: "HotCue｜YouTube の曲を流せる Discord bot",
+  description: "YouTube のリンクを貼るか曲名を入れるだけで、Discord のボイスチャンネルに音楽が流れます。無料の Discord bot です。",
+  h1: "YouTube の<br>リンクを、<br>貼るだけ。",
+  lead: "Discord のボイスチャンネルで、その曲が流れます。リンクがなくても、曲名で探せます。",
+  panelAlt: "Discord に出る HotCue のパネル。流れている曲、次の曲、操作のボタンが並んでいます",
   add: "Discord に追加",
   free: "無料で使えます",
   soon: "準備中",
   soonNote: "公開まで、もう少しお待ちください",
-  nav: { try: "試す", features: "できること", commands: "コマンド", faq: "質問" },
-  try: {
-    title: "ここで試せます",
-    lead: "Discord に出るパネルと同じように動きます。音は出ません。曲名は見本です。",
-    steps: [
-      ["ボイスチャンネルに入る", "HotCue は、あなたがいるチャンネルに来ます。"],
-      ["「曲を追加」を押す", "曲名か YouTube の URL を入れます。"],
-      ["曲を選ぶ", "「流す」を押すと、すぐに始まります。"]
+  nav: { ways: "流し方", features: "できること", commands: "コマンド", faq: "質問" },
+  ways: {
+    title: "リンクでも、曲名でも。",
+    items: [
+      ["/play https://youtu.be/…", "YouTube のリンクを貼る", "動画のリンクを貼ると、その曲がすぐに流れます。"],
+      ["/play 曲名", "曲名で探す", "入れ始めると候補が並びます。選ぶだけで流れます。"],
+      ["/playlist https://youtube.com/…", "プレイリストごと入れる", "リンクひとつで、まとめてキューに入ります。"]
     ],
-    script: "この見本を動かすには、JavaScript をオンにしてください。"
+    alt: "Discord で曲名を入れたときに並ぶ、曲の候補"
+  },
+  queue: {
+    title: "あとは、ボタンだけ。",
+    text: "曲が流れると、チャットにパネルが出ます。一時停止も、次の曲も、曲の追加も、ここから。コマンドを覚えなくても大丈夫です。",
+    more: "キューの順番も、その場で変えられます。次に流したい曲を選んだり、いらない曲を消したり、全部を混ぜたり。",
+    alt: "HotCue のキューの画面。次に流れる曲と、シャッフル、履歴のボタンが並んでいます"
   },
   features: {
-    title: "できること",
+    title: "ほかにも",
     items: [
-      ["buttons", "ボタンで操作", "一時停止、次の曲、停止、お気に入り。コマンドを覚えなくても使えます。"],
-      ["suggest", "入力中に候補が出る", "<code>/play</code> に曲名を入れ始めると、候補が並びます。前に保存した曲も出ます。"],
-      ["heart", "お気に入り", "❤️ を押した曲は、人ごとに 500 曲まで保存。どのサーバーでも使えます。"],
-      ["autoplay", "自動再生", "キューが空になっても、似た曲が続きます。設定でオンにすると使えます。"],
-      ["queue", "キューの整理", "次に流す、消す、シャッフルする。一覧から選んで変えられます。"],
-      ["history", "履歴", "サーバーで最近流れた曲を、もう一度流せます。だれが流したかは残しません。"],
-      ["resume", "続きから再開", "bot が再起動しても、キューは残ります。「再開」を押すと続きが流れます。"],
-      ["language", "日本語と英語", "サーバーごとに、設定から切り替えられます。"]
+      ["お気に入り", "パネルの ❤️ で保存。1人500曲まで、どのサーバーでも使えます。"],
+      ["自動再生", "キューが空になっても、似た曲が続きます。"],
+      ["履歴", "最近流れた曲を、もう一度。だれが流したかは残しません。"],
+      ["続きから再開", "bot が再起動しても、キューはそのまま残ります。"],
+      ["自動で退出", "だれもいなくなったら、約3分で静かに抜けます。"],
+      ["日本語と英語", "サーバーごとに、表示を切り替えられます。"]
     ]
   },
   commands: {
@@ -66,58 +70,52 @@ const ja = {
       ["どんな情報を保存しますか？", `サーバーの設定、キュー、最近流れた曲、お気に入りです。くわしくは${link("/privacy/", "プライバシーポリシー")}を見てください。`]
     ]
   },
-  end: { title: "あなたのサーバーでも。", text: "追加したら、ボイスチャンネルに入って「曲を追加」を押してください。" },
+  end: { title: "あなたのサーバーでも。", text: "追加したら、ボイスチャンネルに入って、リンクを貼るだけです。" },
   footer: {
     about: "Discord のボイスチャンネルで音楽を流す bot です。個人が作っています。",
     page: "ページ", bot: "HotCue", rules: "決まりごと", source: "ソースコード", report: "不具合を報告", terms: "利用規約", privacy: "プライバシーポリシー",
     other: "English", home: "ホーム", top: "トップに戻る",
-    credit: "HotCue は、Discord や YouTube とは関係のない非公式の bot です。"
+    credit: "HotCue は、Discord や YouTube とは関係のない非公式の bot です。",
+    works: `画像の作品：${link("https://studio.blender.org/films/", "Spring / CHARGE © Blender Foundation")}（CC BY 4.0）、${link("https://incompetech.com/", "Carefree © Kevin MacLeod")}（CC BY 4.0）`
   },
-  missing: { title: "ページが<br>見つかりません", lead: "この位置には何もありません。アドレスが変わったか、入力が違うようです。" },
-  demo: {
-    app: "アプリ", now: "再生中", paused: "一時停止中", next: "次の曲", idle: "再生していません", idleHint: "「曲を追加」を押すと、曲が流れます",
-    by: "さんのリクエスト", you: "@あなた", volume: "音量", autoplay: "自動再生オン",
-    add: "曲を追加", queue: "キュー", favorites: "お気に入り", settings: "設定", close: "閉じる", play: "流す", shuffle: "シャッフル",
-    louder: "大きく", quieter: "小さく", on: "オン", off: "オフ", auto: "自動再生", empty: "まだ何もありません",
-    label: "曲名または YouTube の URL", placeholder: "例: 夜", submit: "送信", cancel: "キャンセル", results: "の検索結果",
-    added: "キューに追加しました", started: "再生を始めました", saved: "お気に入りに入れました", removed: "お気に入りから外しました",
-    onlyYou: "これはあなただけに表示されています",
-    buttons: { previous: "前の曲", pause: "一時停止と再開", skip: "次の曲", stop: "停止", like: "お気に入り" },
-    tracks: [["夜のコンビニ", "みなと通り楽団", 214], ["始発まで", "三番線", 187], ["ソーダと夕立", "あおい計画", 243], ["屋上テレビ", "みなと通り楽団", 201], ["さかな座", "ねむる機械", 268], ["遠回り", "三番線", 229]] as [string, string, number][]
-  }
+  missing: { title: "ページが<br>見つかりません", lead: "この位置には何もありません。アドレスが変わったか、入力が違うようです。" }
 };
 
 const en: typeof ja = {
-  title: "HotCue – Music for your Discord voice channels",
-  description: "Enter a title, pick a track, and it plays in your Discord voice channel. Control it with buttons. A free Discord bot.",
-  h1: "Play music in your voice channel",
-  lead: "Enter a title, pick a track, and it plays in your Discord voice channel. Pause, skip or add more with the buttons on the panel in your chat.",
+  title: "HotCue – Play YouTube tracks in Discord",
+  description: "Paste a YouTube link or enter a title, and it plays in your Discord voice channel. A free Discord bot.",
+  h1: "Just paste a YouTube link",
+  lead: "The track plays in your Discord voice channel. No link? Search by title instead.",
+  panelAlt: "HotCue's panel in Discord, with the current track, the next tracks and buttons",
   add: "Add to Discord",
   free: "Free to use",
   soon: "Coming soon",
   soonNote: "HotCue is not open to everyone yet",
-  nav: { try: "Try it", features: "Features", commands: "Commands", faq: "Questions" },
-  try: {
-    title: "Try it here",
-    lead: "This works like the panel in Discord. There is no sound, and the tracks are made up.",
-    steps: [
-      ["Join a voice channel", "HotCue comes to the channel that you are in."],
-      ["Press Add a track", "Enter a title or a YouTube URL."],
-      ["Choose a track", "Press Play and it starts right away."]
+  nav: { ways: "Play", features: "Features", commands: "Commands", faq: "Questions" },
+  ways: {
+    title: "A link or a title. Both work.",
+    items: [
+      ["/play https://youtu.be/…", "Paste a YouTube link", "The track starts right away."],
+      ["/play title", "Search by title", "Suggestions appear while you type. Pick one and it plays."],
+      ["/playlist https://youtube.com/…", "Add a whole playlist", "One link puts every track in the queue."]
     ],
-    script: "Turn on JavaScript to use this example."
+    alt: "Suggestions that appear in Discord while a title is typed"
+  },
+  queue: {
+    title: "The rest is just buttons",
+    text: "Once a track plays, a panel appears in the chat. Pause, skip and add tracks from there. There are no commands to remember.",
+    more: "The queue is yours to change as well: play a track next, remove it, or shuffle everything.",
+    alt: "The queue in HotCue, with the next tracks and buttons for shuffle and history"
   },
   features: {
-    title: "What it does",
+    title: "And also",
     items: [
-      ["buttons", "Controls in the chat", "Pause, skip, stop and save tracks with buttons. There are no commands to remember."],
-      ["suggest", "Suggestions while you type", "Start typing a title after <code>/play</code> and tracks appear, including ones you saved."],
-      ["heart", "Favorites", "Press ❤️ to save a track. Everyone can keep up to 500, and they work on every server."],
-      ["autoplay", "Autoplay", "Similar tracks follow when the queue runs out. Turn it on in the settings."],
-      ["queue", "A queue you can change", "Pick a track from the list to play it next or remove it, or shuffle everything."],
-      ["history", "History", "Play recent tracks of your server again. Who asked for them is not kept."],
-      ["resume", "Picks up where it stopped", "The queue survives a restart of the bot. Press Resume to continue."],
-      ["language", "English and Japanese", "Each server can choose its language in the settings."]
+      ["Favorites", "Save tracks with ❤️. Up to 500 per person, on every server."],
+      ["Autoplay", "Similar tracks follow when the queue runs out."],
+      ["History", "Play recent tracks again. Who asked for them is not kept."],
+      ["Picks up again", "The queue survives a restart of the bot."],
+      ["Leaves by itself", "Once everyone has gone, it leaves after about 3 minutes."],
+      ["Two languages", "Each server can choose English or Japanese."]
     ]
   },
   commands: {
@@ -140,25 +138,15 @@ const en: typeof ja = {
       ["What does it store?", `Server settings, the queue, recent tracks and favorites. The ${link("/en/privacy/", "Privacy Policy")} has the details.`]
     ]
   },
-  end: { title: "Bring it to your server", text: "Once it is added, join a voice channel and press Add a track." },
+  end: { title: "Bring it to your server", text: "Once it is added, join a voice channel and paste a link." },
   footer: {
     about: "A bot that plays music in Discord voice channels, made by one person.",
     page: "Page", bot: "HotCue", rules: "Policies", source: "Source code", report: "Report a problem", terms: "Terms of Service", privacy: "Privacy Policy",
     other: "日本語", home: "Home", top: "Back to top",
-    credit: "HotCue is an unofficial bot and is not connected with Discord or YouTube."
+    credit: "HotCue is an unofficial bot and is not connected with Discord or YouTube.",
+    works: `Works in the pictures: ${link("https://studio.blender.org/films/", "Spring / CHARGE © Blender Foundation")} (CC BY 4.0), ${link("https://incompetech.com/", "Carefree © Kevin MacLeod")} (CC BY 4.0)`
   },
-  missing: { title: "Page not found", lead: "There is nothing at this position. The address may have changed or been mistyped." },
-  demo: {
-    app: "APP", now: "Now playing", paused: "Paused", next: "Up next", idle: "Nothing is playing", idleHint: "Press Add a track to play music",
-    by: "", you: "Requested by @you", volume: "Volume", autoplay: "Autoplay on",
-    add: "Add a track", queue: "Queue", favorites: "Favorites", settings: "Settings", close: "Close", play: "Play", shuffle: "Shuffle",
-    louder: "Louder", quieter: "Quieter", on: "On", off: "Off", auto: "Autoplay", empty: "Nothing here yet",
-    label: "Title or YouTube URL", placeholder: "For example: night", submit: "Submit", cancel: "Cancel", results: " – results",
-    added: "Added to the queue", started: "Playing now", saved: "Added to your favorites", removed: "Removed from your favorites",
-    onlyYou: "Only you can see this",
-    buttons: { previous: "Previous track", pause: "Pause and resume", skip: "Next track", stop: "Stop", like: "Favorite" },
-    tracks: [["Corner Shop at Night", "Harbour Street Band", 214], ["Until the First Train", "Platform Three", 187], ["Soda and Summer Rain", "Project Aoi", 243], ["Rooftop Television", "Harbour Street Band", 201], ["Fish Constellation", "Sleeping Machine", 268], ["The Long Way", "Platform Three", 229]]
-  }
+  missing: { title: "Page not found", lead: "There is nothing at this position. The address may have changed or been mistyped." }
 };
 
 export const content: Record<Lang, typeof ja> = { ja, en };
@@ -323,7 +311,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
           ]
         ]],
         ["このサイト", [
-          "このサイトは、Cookie もアクセス解析も使いません。ホームの「試す」に入れた文字は、どこにも送りません。"
+          "このサイトは、Cookie もアクセス解析も使いません。"
         ]],
         ["変更とお問い合わせ", [
           "内容を変えたときは、このページに掲載し、上の日付を更新します。",
@@ -370,7 +358,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
             "Anything else: get in touch as described below."
           ]
         ]],
-        ["This website", ["This website uses no cookies and no analytics. What you type in the example is not sent anywhere."]],
+        ["This website", ["This website uses no cookies and no analytics."]],
         ["Changes and contact", [
           "Changes are posted on this page with a new date above.",
           `For questions, use ${link(issues, "GitHub Issues")}. Issues are public, so leave out personal information and just say what it is about at first.`

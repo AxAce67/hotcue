@@ -1,13 +1,11 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { INVITE, IS_OPEN, REPO, SITE, content, documents, type Block, type Lang } from "./content.ts";
-import { covers } from "./covers.ts";
 
 const root = import.meta.dirname;
 const out = path.join(root, "dist");
 const home = (lang: Lang) => (lang === "ja" ? "/" : "/en/");
 const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const stage = '<div class="stage" aria-hidden="true"><img src="/img/hero.webp" width="960" height="960" alt=""></div>';
 const logo = `<img class="logo" src="/img/logo.svg" width="433" height="108" alt="HotCue">`;
 
 function page(lang: Lang, route: string, title: string, description: string, body: string, isHome = false): string {
@@ -57,11 +55,11 @@ ${body}
 <nav><h2>${t.footer.page}</h2><a href="${home(lang)}">${t.footer.home}</a>${sections}</nav>
 <nav><h2>${t.footer.bot}</h2>${IS_OPEN ? `<a href="${INVITE}">${t.add}</a>` : ""}<a href="${REPO}">${t.footer.source}</a><a href="${REPO}/issues">${t.footer.report}</a></nav>
 <nav><h2>${t.footer.rules}</h2><a href="${home(lang)}terms/">${t.footer.terms}</a><a href="${home(lang)}privacy/">${t.footer.privacy}</a></nav>
-<p class="credit">${t.footer.credit}<br>© 2026 Aki</p>
+<p class="credit">${t.footer.credit}${isHome ? `<br>${t.footer.works}` : ""}<br>© 2026 Aki</p>
 <a class="up" href="#top">${t.footer.top}</a>
 </div>
 </footer>
-${isHome ? '<script src="/demo.js" defer></script>\n' : ""}</body>
+</body>
 </html>
 `;
 }
@@ -69,18 +67,17 @@ ${isHome ? '<script src="/demo.js" defer></script>\n' : ""}</body>
 function landing(lang: Lang): string {
   const t = content[lang];
   const add = IS_OPEN ? `<a class="add" href="${INVITE}">${t.add}</a>` : `<span class="add soon">${t.soon}</span>`;
-  const body = `<section class="hero">
+  const body = `<section class="hero split">
 <div class="words"><h1>${t.h1}</h1><p>${t.lead}</p><p class="actions">${add}<span>${IS_OPEN ? t.free : t.soonNote}</span></p></div>
-${stage}
+<img class="panel" src="/img/panel-${lang}.webp" width="500" height="706" alt="${t.panelAlt}">
 </section>
-<section class="try" id="try"><div class="wrap">
-<div><h2>${t.try.title}</h2><p class="lead">${t.try.lead}</p>
-<ol>${t.try.steps.map(([name, text]) => `<li><h3>${name}</h3><p>${text}</p></li>`).join("")}</ol></div>
-<div class="discord" id="demo"><noscript><p>${t.try.script}</p></noscript></div>
-<script type="application/json" id="demo-text">${JSON.stringify(t.demo).replace(/</g, "\\u003c")}</script>
-</div></section>
-<section class="wrap" id="features"><h2>${t.features.title}</h2>
-<ul class="features">${t.features.items.map(([cover, name, text]) => `<li>${covers[cover as keyof typeof covers]}<div><h3>${name}</h3><p>${text}</p></div></li>`).join("\n")}</ul></section>
+<section class="ways" id="ways"><div class="wrap"><h2>${t.ways.title}</h2>
+<div class="pair"><ol>${t.ways.items.map(([command, name, text]) => `<li><code>${command}</code><h3>${name}</h3><p>${text}</p></li>`).join("")}</ol>
+<img class="shot" src="/img/suggest.webp" width="1004" height="440" loading="lazy" alt="${t.ways.alt}"></div></div></section>
+<section class="wrap queue"><img class="shot" src="/img/queue-${lang}.webp" width="860" height="503" loading="lazy" alt="${t.queue.alt}">
+<div><h2>${t.queue.title}</h2><p>${t.queue.text}</p><p>${t.queue.more}</p></div></section>
+<section class="more" id="features"><div class="wrap"><h2>${t.features.title}</h2>
+<dl>${t.features.items.map(([name, text]) => `<div><dt>${name}</dt><dd>${text}</dd></div>`).join("")}</dl></div></section>
 <section class="commands" id="commands"><div class="wrap"><h2>${t.commands.title}</h2><p class="lead">${t.commands.lead}</p>
 <div class="groups">${t.commands.groups.map(([name, items]) => `<div><h3>${name}</h3><dl>${items.map(([command, text]) => `<div><dt><code>${command}</code></dt><dd>${text}</dd></div>`).join("")}</dl></div>`).join("")}</div></div></section>
 <section class="wrap" id="faq"><h2>${t.faq.title}</h2>
@@ -109,9 +106,9 @@ function documentPage(lang: Lang, name: "terms" | "privacy"): string {
 
 function notFound(lang: Lang): string {
   const { missing: t, footer } = content[lang];
-  const body = `<section class="hero missing">
+  const body = `<section class="hero split missing">
 <div class="words"><p class="code">404</p><h1>${t.title}</h1><p>${t.lead}</p><p class="actions"><a class="add" href="${home(lang)}">${footer.home}</a></p></div>
-${stage}
+<img class="panel" src="/img/panel-${lang}.webp" width="500" height="706" alt="">
 </section>`;
   return page(lang, "404.html", `${t.title.replace("<br>", "")}${lang === "ja" ? "｜" : " – "}HotCue`, t.lead, body)
     .replace(/<link rel="(canonical|alternate)"[^>]*>\n/g, "")
