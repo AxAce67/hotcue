@@ -37,4 +37,5 @@ jobs:
           persist-credentials: false
       - run: docker build -t hotcue .
       - run: docker build -t resolver resolver-service
+      - run: docker build -t site site
       - run: docker run --rm -v ./resolver-service/tests:/app/tests:ro resolver python -m unittest discover -s tests
