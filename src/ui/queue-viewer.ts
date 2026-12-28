@@ -1,14 +1,15 @@
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
-  ContainerBuilder
+  ContainerBuilder,
+  type ButtonBuilder
 } from "discord.js";
 import type { CommandContext } from "../commands/context.js";
 import { getMessages } from "../i18n/messages.js";
 import type { MusicService } from "../queue/music-service.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import { formatDuration, trackLink } from "../utils/format.js";
+import { makeButton } from "./buttons.js";
 import { COLORS, trackCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
 import { replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
@@ -56,7 +57,7 @@ export class QueueViewer {
     } else if (action === "close") {
       await this.sessions.close(interaction);
       return true;
-    } else if ((action === "remove" || action === "top") && session.selected) {
+    } else if (action === "shuffle" || ((action === "remove" || action === "top") && session.selected)) {
       await this.changeQueue(interaction, session, action);
       return true;
     } else {
@@ -71,10 +72,10 @@ export class QueueViewer {
   private async changeQueue(
     interaction: ComponentInteraction,
     session: QueueSession,
-    action: "remove" | "top"
+    action: "remove" | "top" | "shuffle"
   ): Promise<void> {
     const { guildId } = session;
-    const { index, trackId } = session.selected!;
+    const { selected } = session;
     session.selected = null;
     if (!interaction.inCachedGuild()) {
       return;
@@ -83,12 +84,15 @@ export class QueueViewer {
 
     await interaction.deferUpdate();
     try {
-      if (action === "remove") {
-        const removed = await this.music.removeUpcoming(guildId, index, trackId);
+      if (!selected) {
+        await this.music.shuffle(guildId);
+        session.page = 0;
+      } else if (action === "remove") {
+        const removed = await this.music.removeUpcoming(guildId, selected.index, selected.trackId);
         const language = this.settings.getLanguage(guildId);
         await replyPrivately(interaction, trackCard(language, getMessages(language).queueRemoved, removed));
       } else {
-        await this.music.moveToFront(guildId, index, trackId);
+        await this.music.moveToFront(guildId, selected.index, selected.trackId);
         session.page = 0;
       }
     } finally {
@@ -141,22 +145,24 @@ export class QueueViewer {
     }
 
     const button = (action: string, label: string, style = ButtonStyle.Secondary, enabled = true) =>
-      new ButtonBuilder()
-        .setCustomId(`queueview:${action}:${guildId}`)
-        .setLabel(label)
-        .setStyle(style)
-        .setDisabled(!enabled);
+      makeButton(`queueview:${action}:${guildId}`, { label, style, enabled });
     const buttons = [button("close", text.close)];
     if (selected) {
       buttons.unshift(
         button("top", text.queuePlayNext, ButtonStyle.Primary),
         button("remove", text.queueRemove, ButtonStyle.Danger)
       );
-    } else if (pageCount > 1) {
+    } else {
       buttons.unshift(
-        button("prev", text.queuePrev, ButtonStyle.Secondary, session.page > 0),
-        button("next", text.queueNext, ButtonStyle.Secondary, session.page < pageCount - 1)
+        button("shuffle", text.queueShuffle, ButtonStyle.Secondary, upcomingTracks.length > 1),
+        makeButton(`music:history:${guildId}`, { label: text.buttonHistory })
       );
+      if (pageCount > 1) {
+        buttons.unshift(
+          button("prev", text.queuePrev, ButtonStyle.Secondary, session.page > 0),
+          button("next", text.queueNext, ButtonStyle.Secondary, session.page < pageCount - 1)
+        );
+      }
     }
     return card.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons));
   }

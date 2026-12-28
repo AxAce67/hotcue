@@ -4,6 +4,7 @@ import {
   type ChatInputCommandInteraction,
   type ContainerBuilder,
   type Message,
+  type ModalSubmitInteraction,
   type StringSelectMenuInteraction
 } from "discord.js";
 
@@ -15,10 +16,11 @@ export function toMessage(card: ContainerBuilder) {
 
 /** Sends a message that only the user who acted can see. */
 export async function replyPrivately(
-  interaction: ChatInputCommandInteraction | ComponentInteraction,
+  interaction: ChatInputCommandInteraction | ModalSubmitInteraction | ComponentInteraction,
   card: ContainerBuilder
 ): Promise<Message | null> {
-  if (interaction.isChatInputCommand() && interaction.deferred && !interaction.replied) {
+  const startedPrivately = interaction.isChatInputCommand() || interaction.isModalSubmit();
+  if (startedPrivately && interaction.deferred && !interaction.replied) {
     return interaction.editReply(toMessage(card));
   }
 

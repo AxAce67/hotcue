@@ -30,6 +30,12 @@ const descriptions = {
   queue: { ja: "現在のキューを表示します。", en: "Show the queue." },
   like: { ja: "今の曲をお気に入りに入れます。もう一度使うと外します。", en: "Save or unsave the current track." },
   favorites: { ja: "お気に入りの曲を表示します。", en: "Show your saved tracks." },
+  history: { ja: "最近流れた曲を表示します。", en: "Show the tracks that played lately." },
+  autoplay: {
+    ja: "自動再生を切り替えます。オンにすると、キューが空になっても似た曲が続きます。",
+    en: "Turn autoplay on or off. Similar tracks follow when the queue runs out."
+  },
+  settings: { ja: "音量やリピートなどの設定を開きます。", en: "Open the settings, such as volume and repeat." },
   leave: { ja: "VCから退出します。", en: "Leave the voice channel." }
 } satisfies Record<string, CommandText>;
 

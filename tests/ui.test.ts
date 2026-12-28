@@ -2,21 +2,29 @@ import type { Client, ContainerBuilder } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import type { CommandContext } from "../src/commands/context.js";
 import { SettingsRepository } from "../src/storage/settings-repository.js";
+import { getMessages } from "../src/i18n/messages.js";
 import { createEmptyQueueState, type GuildQueueState, type LanguageCode } from "../src/types/music.js";
 import { ControlPanelService } from "../src/ui/control-panel-service.js";
 import { helpCard, statsCard, trackCard } from "../src/ui/cards.js";
-import { buildControlPanel, parsePanelButtonId, toCommand } from "../src/ui/control-panel.js";
+import { addTrackModal } from "../src/ui/add-track.js";
+import { buildControlPanel, parsePanelButtonId, type PanelView } from "../src/ui/control-panel.js";
 import { QueueViewer } from "../src/ui/queue-viewer.js";
-import { FavoritesViewer } from "../src/ui/favorites-viewer.js";
 import type { ComponentInteraction } from "../src/ui/reply.js";
 import { SearchPicker } from "../src/ui/search-picker.js";
+import { SettingsView } from "../src/ui/settings-view.js";
+import { TrackListViewer } from "../src/ui/track-list-viewer.js";
+import { favoritesList, historyList } from "../src/ui/track-lists.js";
+import { welcomeCard } from "../src/ui/welcome.js";
 import { createHarness, makeTrack, silent } from "./helpers.js";
 
 const STATS = { totalPlayCount: 1, uniqueTrackCount: 1, guildCount: 1, memberCount: 1 };
 
-function describePanel(changes: Partial<GuildQueueState>, language: LanguageCode = "ja", positionMs = 0) {
+function describePanel(changes: Partial<GuildQueueState>, language: LanguageCode = "ja", view: Partial<PanelView> = {}) {
   const state = { ...createEmptyQueueState("g"), ...changes };
-  const json = buildControlPanel({ state, positionMs, volume: 80, hasPrevious: false }, language).toJSON();
+  const json = buildControlPanel(
+    { state, positionMs: 0, volume: 80, hasPrevious: false, isConnected: true, autoplay: false, ...view },
+    language
+  ).toJSON();
   const components = json.components.flatMap((part): object[] => ("components" in part ? part.components : [part]));
   const texts = components.flatMap((part) => ("content" in part ? [String(part.content)] : []));
   const buttons = components.filter((part) => "custom_id" in part) as {
@@ -29,15 +37,16 @@ function describePanel(changes: Partial<GuildQueueState>, language: LanguageCode
 
 describe("control panel", () => {
   it("reads its own button ids only", () => {
-    const actions = describePanel({}).buttons.map((button) => parsePanelButtonId(button.custom_id));
-    expect(actions).toHaveLength(12);
-    expect(actions).not.toContain(null);
+    const { buttons } = describePanel({ currentTrack: makeTrack("a") });
+    const actions = buttons.map((button) => parsePanelButtonId(button.custom_id));
+    expect(actions).toEqual(["previous", "pause", "skip", "stop", "like", null, "queue", "favorites", "settings"]);
+    expect(buttons[5]!.custom_id).toBe("addtrack");
     expect(parsePanelButtonId("queueview:next:g")).toBeNull();
   });
 
   it("shows the track, its cover and the position", () => {
     const track = makeTrack("a", { author: "Artist", artworkUrl: "https://x.example/a.jpg" });
-    const { text, json } = describePanel({ currentTrack: track }, "ja", 60_000);
+    const { text, json } = describePanel({ currentTrack: track }, "ja", { positionMs: 60_000 });
     expect(text).toContain("Track a");
     expect(text).toContain("Artist");
     expect(text).toContain("`1:00` ━━━━━━━━●─────── `2:00`");
@@ -46,13 +55,20 @@ describe("control panel", () => {
 
   it("offers to resume a queue that was kept", () => {
     const { buttons } = describePanel({ upcomingTracks: [makeTrack("a")] }, "en");
-    expect(buttons[1]).toMatchObject({ label: "Resume", disabled: false });
+    expect(buttons[0]).toMatchObject({ label: "Resume", disabled: false });
   });
 
-  it("turns the volume buttons into volume commands", () => {
-    expect(toCommand("volumeup", 95)).toEqual({ name: "volume", argument: "100" });
-    expect(toCommand("volumedown", 5)).toEqual({ name: "volume", argument: "0" });
-    expect(toCommand("skip", 50)).toEqual({ name: "skip", argument: "" });
+  it("offers to add a track when nothing plays, and to leave only when connected", () => {
+    const labels = (isConnected: boolean) => describePanel({}, "en", { isConnected }).buttons.map(({ label }) => label);
+    expect(labels(true)).toEqual(["Add a track", "Favorites", "History", "Leave"]);
+    expect(labels(false)).toEqual(["Add a track", "Favorites", "History"]);
+  });
+
+  it("does not name a person for tracks from autoplay", () => {
+    const { text } = describePanel({ currentTrack: makeTrack("a", { requestedBy: "" }) }, "en", { autoplay: true });
+    expect(text).toContain("Picked by autoplay");
+    expect(text).toContain("Autoplay on");
+    expect(text).not.toContain("<@");
   });
 
   it("handles live streams", () => {
@@ -63,11 +79,17 @@ describe("control panel", () => {
 it("builds valid cards for long and unusual titles", () => {
   const track = makeTrack("a", { title: "[x](y) *".repeat(40), author: "長い名前".repeat(20) });
   for (const language of ["ja", "en"] as const) {
-    const cards = [helpCard(language, "!"), trackCard(language, "x", track), statsCard(language, STATS)];
+    const cards = [helpCard(language, "!"), trackCard(language, "x", track), statsCard(language, STATS), welcomeCard(language)];
     const panel = describePanel({ currentTrack: track, upcomingTracks: Array(12).fill(track) }, language).json;
     for (const card of [...cards.map((builder) => builder.toJSON()), panel]) {
       expect(JSON.stringify(card).length).toBeLessThan(4000);
     }
+  }
+});
+
+it("builds a valid field for adding a track", () => {
+  for (const language of ["ja", "en"] as const) {
+    expect(addTrackModal(getMessages(language)).toJSON().components).toHaveLength(1);
   }
 });
 
@@ -139,6 +161,7 @@ describe("queue and search messages", () => {
       isButton: () => !values,
       isStringSelectMenu: () => Boolean(values),
       isChatInputCommand: () => false,
+      isModalSubmit: () => false,
       inCachedGuild: () => true,
       deferUpdate: vi.fn(async () => {
         interaction.deferred = true;
@@ -199,7 +222,7 @@ describe("queue and search messages", () => {
     for (let index = 0; index < 12; index += 1) {
       favorites.add("user-1", makeTrack(`t${index}`));
     }
-    const viewer = new FavoritesViewer(service, noPanel, favorites, settings);
+    const viewer = new TrackListViewer(service, noPanel, settings, favoritesList(favorites));
     const list = createContext();
     await viewer.show(list);
     const shown = JSON.stringify(vi.mocked(list.respond).mock.calls[0]![0].toJSON());
@@ -215,11 +238,42 @@ describe("queue and search messages", () => {
     await press("play");
     expect(titles()).toEqual(["t5"]);
     await press("select", [makeTrack("t5").url]);
-    await press("remove");
+    await press("act");
     expect(favorites.list("user-1")).toHaveLength(11);
     await press("all");
     expect(titles()).toHaveLength(12);
     expect(titles().slice(0, 3)).toEqual(["t5", "t11", "t10"]);
+  });
+
+  it("lists played tracks and saves one of them", async () => {
+    const { add, favorites, history, service, settings } = createHarness();
+    await add("a");
+    await add("b");
+    await service.skip("guild-1");
+    const viewer = new TrackListViewer(service, noPanel, settings, historyList(history, favorites));
+    const list = createContext();
+    await viewer.show(list);
+    expect(JSON.stringify(vi.mocked(list.respond).mock.calls[0]![0].toJSON())).toMatch(/Track b.*Track a/s);
+    const { url } = makeTrack("a");
+    await viewer.handle(asInteraction(createInteraction("history:select:guild-1", [url])));
+    await viewer.handle(asInteraction(createInteraction("history:act:guild-1")));
+    expect(favorites.has("user-1", url)).toBe(true);
+  });
+
+  it("changes the settings of the server", async () => {
+    const { add, service, settings } = createHarness();
+    await add("a");
+    const view = new SettingsView(service, noPanel, settings);
+    const press = (action: string, values?: string[]) =>
+      view.handle(asInteraction({ ...createInteraction(`settings:${action}:guild-1`, values), guildId: "guild-1" } as never));
+    await press("quieter");
+    await press("repeat", ["queue"]);
+    await press("autoplay");
+    await press("language");
+    expect(settings.getVolume("guild-1")).toBe(90);
+    expect(service.getQueue("guild-1").repeatMode).toBe("queue");
+    expect(settings.hasAutoplay("guild-1")).toBe(true);
+    expect(settings.getLanguage("guild-1")).toBe("en");
   });
 
   it("plays the picked search result", async () => {

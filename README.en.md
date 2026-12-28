@@ -12,7 +12,10 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 ## Features
 
 - Search by title, or play from a URL or playlist
-- A control panel with buttons for pause, skip, previous, volume, repeat and shuffle
+- Add a track from the control panel, without any command
+- Panel buttons for pause, skip, previous, stop, favorites and settings
+- Autoplay: similar tracks follow when the queue runs out (off at first)
+- A history of what the server played lately (100 tracks, up to 30 days, without who asked for them)
 - Suggestions while you type a title
 - Favorites for each person, on every server
 - View and reorder the queue, and remove tracks
@@ -38,6 +41,9 @@ All of them work as slash commands and with the `!` prefix.
 | `/shuffle` | Shuffle |
 | `/like` | Save the current track to your favorites, or remove it again |
 | `/favorites` | Your favorites, to play one, all, or all shuffled |
+| `/history` | Recent tracks. Play them again or save them |
+| `/autoplay` | Turn autoplay on or off |
+| `/settings` | Volume, repeat, autoplay and language in one place |
 | `/queue` | View or reorder the queue, remove tracks |
 | `/join` `/leave` | Join or leave the voice channel |
 | `/lang <ja or en>` | Change the display language |

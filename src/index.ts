@@ -11,20 +11,25 @@ import { registerInteractions } from "./events/interactions.js";
 import { registerMessages } from "./events/messages.js";
 import { notifyOwner } from "./events/notify-owner.js";
 import { sendStatus } from "./events/send-status.js";
+import { registerWelcome } from "./events/welcome.js";
 import { getMessages } from "./i18n/messages.js";
 import { MusicService } from "./queue/music-service.js";
 import { TrackResolver } from "./queue/track-resolver.js";
 import { createDatabase } from "./storage/database.js";
 import { FavoritesRepository } from "./storage/favorites-repository.js";
+import { HistoryRepository } from "./storage/history-repository.js";
 import { QueueRepository } from "./storage/queue-repository.js";
 import { SettingsRepository } from "./storage/settings-repository.js";
 import { StatsRepository } from "./storage/stats-repository.js";
 import { COLORS, textCard } from "./ui/cards.js";
 import { ControlPanelService } from "./ui/control-panel-service.js";
-import { FavoritesViewer } from "./ui/favorites-viewer.js";
 import { QueueViewer } from "./ui/queue-viewer.js";
 import { SearchPicker } from "./ui/search-picker.js";
+import { SettingsView } from "./ui/settings-view.js";
 import { Suggestions } from "./ui/suggestions.js";
+import { TrackListViewer } from "./ui/track-list-viewer.js";
+import { favoritesList, historyList } from "./ui/track-lists.js";
+import { welcomeView } from "./ui/welcome.js";
 import { trackTitle } from "./utils/format.js";
 import { acquireSingleInstance } from "./utils/single-instance.js";
 
@@ -54,23 +59,36 @@ async function main(): Promise<void> {
   const settings = new SettingsRepository(database);
   const stats = new StatsRepository(database);
   const favorites = new FavoritesRepository(database);
+  const history = new HistoryRepository(database);
 
   const lavalink = new LavalinkBackend(client, config, logger);
   const resolver = config.RESOLVER_ENABLED
     ? new ResolverClient(config.RESOLVER_BASE_URL, config.RESOLVER_TIMEOUT_MS)
     : null;
   const source = resolver ? new ResolverTrackSource(resolver, lavalink) : lavalink;
-  const music = new MusicService(queues, stats, settings, lavalink, new TrackResolver(source, logger), logger);
+  const music = new MusicService(
+    queues,
+    stats,
+    settings,
+    history,
+    lavalink,
+    new TrackResolver(source, logger),
+    logger
+  );
   const panel = new ControlPanelService(client, music, settings, logger);
   const queueViewer = new QueueViewer(music, panel, settings);
   const searchPicker = new SearchPicker(music, panel, settings);
-  const favoritesViewer = new FavoritesViewer(music, panel, favorites, settings);
+  const favoritesViewer = new TrackListViewer(music, panel, settings, favoritesList(favorites));
+  const historyViewer = new TrackListViewer(music, panel, settings, historyList(history, favorites));
+  const settingsView = new SettingsView(music, panel, settings);
   const commands = new CommandHandler(
     music,
     panel,
     queueViewer,
     searchPicker,
     favoritesViewer,
+    historyViewer,
+    settingsView,
     favorites,
     settings,
     stats,
@@ -80,12 +98,13 @@ async function main(): Promise<void> {
   registerInteractions(
     client,
     commands,
-    [queueViewer, searchPicker, favoritesViewer],
+    [queueViewer, searchPicker, favoritesViewer, historyViewer, settingsView, welcomeView],
     new Suggestions(lavalink, favorites),
     settings,
     logger
   );
   registerMessages(client, config.BOT_PREFIX, commands, settings, logger);
+  registerWelcome(client, history, logger);
   registerIdleDisconnect(client, music, panel, settings, logger);
   music.on("trackAdvanced", (guildId) => void panel.moveToBottom(guildId));
   music.on("queueEnded", (guildId) => void panel.refresh(guildId));

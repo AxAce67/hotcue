@@ -4,7 +4,8 @@ import type {
   Client,
   ContainerBuilder,
   GuildTextBasedChannel,
-  Message
+  Message,
+  ModalSubmitInteraction
 } from "discord.js";
 import { MusicBotError } from "../errors.js";
 import { replyPrivately, toMessage } from "../ui/reply.js";
@@ -24,7 +25,7 @@ export interface CommandContext {
 }
 
 export function createInteractionContext(
-  interaction: ChatInputCommandInteraction | ButtonInteraction
+  interaction: ChatInputCommandInteraction | ButtonInteraction | ModalSubmitInteraction
 ): CommandContext {
   if (!interaction.inCachedGuild()) {
     throw new MusicBotError("GUILD_ONLY");

@@ -68,6 +68,18 @@ export function createDatabase(databaseUrl: string): DatabaseSync {
       PRIMARY KEY (user_id, url)
     );
 
+    CREATE TABLE IF NOT EXISTS play_history (
+      guild_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      track_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      author TEXT,
+      duration_ms INTEGER NOT NULL,
+      artwork_url TEXT,
+      played_at INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, url)
+    );
+
     INSERT OR IGNORE INTO bot_stats (id, total_play_count) VALUES (1, 0);
   `);
 
@@ -76,6 +88,7 @@ export function createDatabase(databaseUrl: string): DatabaseSync {
   addColumn(db, "guild_queue_state", "repeat_mode", "TEXT NOT NULL DEFAULT 'off'");
   addColumn(db, "guild_queue_state", "control_channel_id", "TEXT");
   addColumn(db, "guild_settings", "language", "TEXT NOT NULL DEFAULT 'ja'");
+  addColumn(db, "guild_settings", "autoplay", "INTEGER NOT NULL DEFAULT 0");
   addColumn(db, "guild_queue_tracks", "artwork_url", "TEXT");
   addColumn(db, "guild_queue_tracks", "author", "TEXT");
 

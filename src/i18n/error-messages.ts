@@ -12,15 +12,15 @@ const errorMessages = {
     en: "Run this in a text channel\nIt is not available in DMs"
   },
   RESUME_VOICE_REQUIRED: {
-    ja: "まだVCに参加していません\nVCに入ってから `再開` ボタンを押すと続きから再生できます",
-    en: "Join a voice channel first\nThen press `Resume` or enter !play <song> or !play <url>"
+    ja: "まず、ボイスチャンネルに入ってください\nそのあと「再開」を押すと、続きから流れます",
+    en: "Join a voice channel first\nThen press Resume to continue"
   },
   VOICE_REQUIRED: {
-    ja: "まだVCに参加していません\nVCに入ってから曲名またはURLを送ると再生できます",
-    en: "Join a voice channel first\nThen enter !play <song> or !play <url>"
+    ja: "まず、ボイスチャンネルに入ってください\n入ってから、もう一度試してください",
+    en: "Join a voice channel first\nThen try again"
   },
   VOICE_MISMATCH: {
-    ja: "bot と別のVCに参加しています\n同じチャンネルに入ると操作できます",
+    ja: "bot は別のボイスチャンネルにいます\n同じチャンネルに入ると操作できます",
     en: "Join the same voice channel as the bot before using this\nThen try again"
   },
   TRACK_NOT_FOUND: {

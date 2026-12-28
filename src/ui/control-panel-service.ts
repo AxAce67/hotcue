@@ -127,7 +127,9 @@ export class ControlPanelService {
       state: this.music.getQueue(guildId),
       positionMs: this.music.getPlaybackPosition(guildId),
       volume: this.settings.getVolume(guildId),
-      hasPrevious: this.music.hasPrevious(guildId)
+      hasPrevious: this.music.hasPrevious(guildId),
+      isConnected: this.music.getConnectedGuildIds().includes(guildId),
+      autoplay: this.settings.hasAutoplay(guildId)
     };
     return toMessage(buildControlPanel(view, this.settings.getLanguage(guildId)));
   }

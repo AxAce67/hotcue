@@ -116,7 +116,7 @@ it("ignores bots when counting listeners", () => {
 });
 
 it("describes every command in both languages", () => {
-  expect(slashCommandDefinitions).toHaveLength(19);
+  expect(slashCommandDefinitions).toHaveLength(22);
   for (const command of slashCommandDefinitions) {
     expect(command.description).toBeTruthy();
     expect(command.description_localizations?.["en-US"]).toBeTruthy();

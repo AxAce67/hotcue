@@ -1,28 +1,28 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder } from "discord.js";
+import { ActionRowBuilder, ButtonStyle, ContainerBuilder, type ButtonBuilder } from "discord.js";
 import type { CommandName } from "../commands/definitions.js";
 import { getMessages, type Messages } from "../i18n/messages.js";
 import type { GuildQueueState, LanguageCode, QueueTrack } from "../types/music.js";
 import { formatDuration, trackLink, trackTitle, truncate } from "../utils/format.js";
+import { addTrackButton } from "./add-track.js";
+import { makeButton, type ButtonOptions } from "./buttons.js";
 import { addTrackSection, COLORS, formatLength } from "./cards.js";
 
 const UP_NEXT_COUNT = 3;
 const BAR_LENGTH = 16;
-export const VOLUME_STEP = 10;
 
 const PANEL_ACTIONS = [
   "previous",
   "pause",
   "skip",
   "stop",
-  "repeat",
-  "volumedown",
-  "volumeup",
-  "shuffle",
   "like",
   "queue",
   "favorites",
+  "history",
+  "settings",
+  "help",
   "leave"
-] as const;
+] as const satisfies CommandName[];
 export type PanelAction = (typeof PANEL_ACTIONS)[number];
 
 export interface PanelView {
@@ -30,20 +30,13 @@ export interface PanelView {
   positionMs: number;
   volume: number;
   hasPrevious: boolean;
+  isConnected: boolean;
+  autoplay: boolean;
 }
 
 export function parsePanelButtonId(customId: string): PanelAction | null {
   const [prefix, action] = customId.split(":");
   return prefix === "music" ? (PANEL_ACTIONS.find((known) => known === action) ?? null) : null;
-}
-
-/** The volume buttons are steps of the volume command. */
-export function toCommand(action: PanelAction, volume: number): { name: CommandName; argument: string } {
-  if (action === "volumedown" || action === "volumeup") {
-    const next = volume + (action === "volumeup" ? VOLUME_STEP : -VOLUME_STEP);
-    return { name: "volume", argument: String(Math.min(100, Math.max(0, next))) };
-  }
-  return { name: action, argument: "" };
 }
 
 export function buildControlPanel(view: PanelView, language: LanguageCode): ContainerBuilder {
@@ -68,60 +61,51 @@ export function buildControlPanel(view: PanelView, language: LanguageCode): Cont
 }
 
 function addPlayingTrack(card: ContainerBuilder, view: PanelView, track: QueueTrack, text: Messages): void {
-  const { state, positionMs, volume } = view;
+  const { state, positionMs, volume, autoplay } = view;
   const status = state.isPaused ? text.panelPaused : text.panelPlaying;
   const heading = [`-# ${status}`, `### ${trackLink(track, 80)}`];
   if (track.author) {
     heading.push(track.author);
   }
-  heading.push(`-# ${text.panelRequestedBy(`<@${track.requestedBy}>`)}`);
+  heading.push(`-# ${track.requestedBy ? text.panelRequestedBy(`<@${track.requestedBy}>`) : text.panelAutoplayed}`);
   addTrackSection(card, heading.join("\n"), track.artworkUrl);
 
-  const footer = [text.panelVolume(volume), text.panelRepeat[state.repeatMode]].filter(Boolean).join(" ・ ");
+  const mode = text.panelRepeat[state.repeatMode] || (autoplay ? text.panelAutoplay : "");
+  const footer = [text.panelVolume(volume), mode].filter(Boolean).join(" ・ ");
   card.addTextDisplayComponents((display) =>
     display.setContent(`${formatProgress(positionMs, track.durationMs, text)}\n-# ${footer}`)
   );
 }
 
-function buildButtons({ state, volume, hasPrevious }: PanelView, text: Messages): ActionRowBuilder<ButtonBuilder>[] {
-  const hasTrack = state.currentTrack !== null;
-  const kept = !hasTrack && state.upcomingTracks.length > 0;
-  const button = (action: PanelAction, emoji: string | null, label: string | null, enabled = true) => {
-    const builder = new ButtonBuilder()
-      .setCustomId(`music:${action}:${state.guildId}`)
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(!enabled);
-    if (emoji) {
-      builder.setEmoji(emoji);
-    }
-    return label ? builder.setLabel(label) : builder;
-  };
+function buildButtons(view: PanelView, text: Messages): ActionRowBuilder<ButtonBuilder>[] {
+  const { state, hasPrevious, isConnected } = view;
+  const waiting = state.upcomingTracks.length;
+  const row = (...buttons: ButtonBuilder[]) => new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
+  const button = (action: PanelAction, options: ButtonOptions) =>
+    makeButton(`music:${action}:${state.guildId}`, options);
 
-  const pause = kept
-    ? button("pause", "▶️", text.buttonResume)
-    : button("pause", state.isPaused ? "▶️" : "⏸️", null, hasTrack);
-  const repeat = button("repeat", state.repeatMode === "track" ? "🔂" : "🔁", null);
+  const queue = button("queue", { label: text.buttonQueue(waiting) });
+  const favorites = button("favorites", { label: text.buttonFavorites });
+  if (state.currentTrack) {
+    return [
+      row(
+        button("previous", { emoji: "⏮️", enabled: hasPrevious }),
+        button("pause", { emoji: state.isPaused ? "▶️" : "⏸️", style: ButtonStyle.Primary }),
+        button("skip", { emoji: "⏭️" }),
+        button("stop", { emoji: "⏹️" }),
+        button("like", { emoji: "❤️" })
+      ),
+      row(addTrackButton(text), queue, favorites, button("settings", { label: text.buttonSettings }))
+    ];
+  }
 
-  return [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      button("previous", "⏮️", null, hasPrevious),
-      pause.setStyle(ButtonStyle.Primary),
-      button("skip", "⏭️", null, hasTrack),
-      button("stop", "⏹️", null, hasTrack),
-      state.repeatMode === "off" ? repeat : repeat.setStyle(ButtonStyle.Success)
-    ),
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      button("volumedown", "🔉", null, volume > 0),
-      button("volumeup", "🔊", null, volume < 100),
-      button("shuffle", "🔀", null, state.upcomingTracks.length > 1),
-      button("like", "❤️", null, hasTrack)
-    ),
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      button("queue", null, text.buttonQueue),
-      button("favorites", null, text.buttonFavorites),
-      button("leave", null, text.buttonLeave)
-    )
-  ];
+  const leave = isConnected ? [button("leave", { label: text.buttonLeave })] : [];
+  if (waiting > 0) {
+    const resume = button("pause", { emoji: "▶️", label: text.buttonResume, style: ButtonStyle.Primary });
+    return [row(resume, addTrackButton(text), queue, favorites, ...leave)];
+  }
+  const history = button("history", { label: text.buttonHistory });
+  return [row(addTrackButton(text, ButtonStyle.Primary), favorites, history, ...leave)];
 }
 
 function formatUpNext(state: GuildQueueState, text: Messages): string {

@@ -1,14 +1,16 @@
 import { MusicBotError } from "../errors.js";
 import { getMessages, isLanguageCode, type Messages } from "../i18n/messages.js";
 import type { JoinContext, MusicService, QueuePosition } from "../queue/music-service.js";
-import { MAX_FAVORITES, type FavoritesRepository } from "../storage/favorites-repository.js";
+import type { FavoritesRepository } from "../storage/favorites-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { StatsRepository } from "../storage/stats-repository.js";
 import type { ControlPanelService } from "../ui/control-panel-service.js";
 import { addedHeading, helpCard, playlistCard, statsCard, textCard, trackCard } from "../ui/cards.js";
-import type { FavoritesViewer } from "../ui/favorites-viewer.js";
 import type { QueueViewer } from "../ui/queue-viewer.js";
 import type { SearchPicker } from "../ui/search-picker.js";
+import type { SettingsView } from "../ui/settings-view.js";
+import type { TrackListViewer } from "../ui/track-list-viewer.js";
+import { toggleFavorite } from "../ui/track-lists.js";
 import { formatDuration, parsePosition } from "../utils/format.js";
 import { getVideoId, isMixUrl, isPlaylistUrl, isYoutubeUrl, parseUrl } from "../utils/youtube-url.js";
 import type { CommandContext } from "./context.js";
@@ -36,6 +38,9 @@ export class CommandHandler {
     queue: (context) => this.queueViewer.show(context),
     like: (context) => this.like(context),
     favorites: (context) => this.favoritesViewer.show(context),
+    history: (context) => this.historyViewer.show(context),
+    autoplay: (context) => this.autoplay(context),
+    settings: (context) => this.settingsView.show(context),
     leave: (context) => this.leave(context)
   };
 
@@ -44,7 +49,9 @@ export class CommandHandler {
     private readonly panel: ControlPanelService,
     private readonly queueViewer: QueueViewer,
     private readonly searchPicker: SearchPicker,
-    private readonly favoritesViewer: FavoritesViewer,
+    private readonly favoritesViewer: TrackListViewer,
+    private readonly historyViewer: TrackListViewer,
+    private readonly settingsView: SettingsView,
     private readonly favorites: FavoritesRepository,
     private readonly settings: SettingsRepository,
     private readonly stats: StatsRepository,
@@ -177,6 +184,13 @@ export class CommandHandler {
     await this.updatePanel(context, upcomingTracks.length > 1 ? text.shuffled : text.shuffleInsufficient);
   }
 
+  private async autoplay(context: CommandContext): Promise<void> {
+    this.requireVoice(context);
+    const enabled = !this.settings.hasAutoplay(context.guildId);
+    this.music.setAutoplay(context.guildId, enabled);
+    await this.updatePanel(context, this.text(context).autoplaySet[enabled ? "on" : "off"]);
+  }
+
   private async stop(context: CommandContext): Promise<void> {
     this.requireVoice(context);
     await this.music.stop(context.guildId);
@@ -192,13 +206,8 @@ export class CommandHandler {
 
     const language = this.settings.getLanguage(context.guildId);
     const text = getMessages(language);
-    const saved = this.favorites.has(context.userId, currentTrack.url);
-    if (saved) {
-      this.favorites.remove(context.userId, currentTrack.url);
-    } else if (!this.favorites.add(context.userId, currentTrack)) {
-      throw new MusicBotError("FAVORITES_FULL", String(MAX_FAVORITES));
-    }
-    const heading = saved ? text.favoriteRemoved : text.favoriteAdded;
+    const saved = toggleFavorite(this.favorites, context.userId, currentTrack);
+    const heading = saved ? text.favoriteAdded : text.favoriteRemoved;
     await context.respond(trackCard(language, heading, currentTrack), { notice: true });
   }
 
@@ -233,7 +242,7 @@ export class CommandHandler {
     await context.respond(textCard(message), { notice: true });
   }
 
-  private requireVoice(context: CommandContext): JoinContext {
+  requireVoice(context: CommandContext): JoinContext {
     return {
       guildId: context.guildId,
       voiceChannelId: this.music.requireVoiceAccess(context.guildId, context.voiceChannelId),

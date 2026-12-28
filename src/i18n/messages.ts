@@ -6,6 +6,9 @@ export function isLanguageCode(value: string): value is LanguageCode {
 
 const ja = {
   languageName: "日本語",
+  otherLanguage: "Switch to English",
+  on: "オン",
+  off: "オフ",
   languageSet: (name: string) => `表示言語を${name}に変更しました`,
   errorFallback: "うまくいきませんでした。少し待ってから、もう一度試してください",
 
@@ -45,7 +48,7 @@ const ja = {
   playlistMixNote: "ミックスリストの曲順や内容は、YouTube の画面と違うことがあります",
 
   panelIdleTitle: "再生していません",
-  panelIdleHint: "ボイスチャンネルに入って `/play 曲名` と入力すると、曲が流れます",
+  panelIdleHint: "ボイスチャンネルに入って「曲を追加」を押すと、曲が流れます",
   panelKeptTitle: "停止中",
   panelKeptHint: "ボイスチャンネルに入って「再開」を押すと、続きから再生します",
   panelPlaying: "再生中",
@@ -53,15 +56,44 @@ const ja = {
   panelUpNext: "次の曲",
   panelMore: (count: number) => `ほか${count}曲`,
   panelRequestedBy: (user: string) => `${user} さんのリクエスト`,
+  panelAutoplayed: "自動再生で選んだ曲",
+  panelAutoplay: "自動再生オン",
   panelVolume: (volume: number) => `音量 ${volume}%`,
   panelRepeat: { off: "", track: "この曲をリピート", queue: "キューをリピート" },
-  buttonQueue: "キュー",
+  buttonAdd: "曲を追加",
+  buttonQueue: (count: number) => (count > 0 ? `キュー ${count}` : "キュー"),
+  buttonHistory: "履歴",
+  buttonSettings: "設定",
+  buttonHelp: "使い方",
   buttonFavorites: "お気に入り",
   buttonResume: "再開",
   buttonLeave: "退出",
   live: "ライブ",
 
+  addTitle: "曲を追加",
+  addLabel: "曲名または YouTube の URL",
+  addDescription: "曲名を入れると、候補から選べます",
+  addPlaceholder: "例: 曲名 アーティスト名",
+
+  settingsTitle: "設定",
+  settingsHint: "このサーバー全体の設定です",
+  settingsVolume: "音量",
+  settingsQuieter: "小さく",
+  settingsLouder: "大きく",
+  settingsRepeat: "リピート",
+  settingsRepeatModes: { off: "しない", track: "この曲をくり返す", queue: "キュー全体をくり返す" },
+  settingsAutoplay: "自動再生",
+  settingsAutoplayHint: "キューが空になったら、似た曲を続けて流します",
+  settingsLanguage: "表示言語",
+  autoplaySet: { on: "自動再生をオンにしました。キューが空になったら、似た曲が続きます", off: "自動再生をオフにしました" },
+
+  welcomeTitle: "HotCue です。よろしくお願いします",
+  welcomeIntro: "ボイスチャンネルで音楽を流します。",
+  welcomeSteps: ["ボイスチャンネルに入る", "下の「曲を追加」を押して、曲名を入れる", "出てきた候補から選ぶ"],
+  welcomeNote: "`/play 曲名` でも流せます",
+
   queueTitle: "キュー",
+  queueShuffle: "シャッフル",
   queueEmpty: "次に流す曲はありません",
   queueSummary: (count: number, duration: string) => `${count}曲 ・ 合計 ${duration}`,
   queuePage: (page: number, total: number) => `${page} / ${total} ページ`,
@@ -75,16 +107,27 @@ const ja = {
   queueRemoved: "キューから削除しました",
   close: "閉じる",
 
-  favoritesTitle: "お気に入り",
-  favoritesEmpty: "まだ曲がありません。曲が流れているときに、パネルの ❤️ を押すと保存できます",
-  favoritesSelectPlaceholder: "曲を選んで、流すか外す",
+  favorites: {
+    title: "お気に入り",
+    empty: "まだ曲がありません。曲が流れているときに、パネルの ❤️ を押すと保存できます",
+    placeholder: "曲を選んで、流すか外す",
+    expired: "このお気に入り表示は期限が切れました。`/favorites` で開き直してください",
+    ownerOnly: "このお気に入り表示は、開いた人だけが操作できます"
+  },
+  history: {
+    title: "履歴",
+    empty: "まだ曲がありません。流れた曲がここに並びます",
+    placeholder: "曲を選んで、もう一度流すか保存する",
+    expired: "この履歴は期限が切れました。`/history` で開き直してください",
+    ownerOnly: "この履歴は、開いた人だけが操作できます"
+  },
+  historyLike: "お気に入りに入れる",
+  historyUnlike: "お気に入りから外す",
   favoritesPlay: "流す",
   favoritesRemove: "外す",
   favoritesPlayAll: "すべて流す",
   favoritesPlayShuffled: "シャッフルして流す",
   favoritesQueued: (count: number) => `お気に入りの${count}曲をキューに追加しました`,
-  favoritesExpired: "このお気に入り表示は期限が切れました。`/favorites` で開き直してください",
-  favoritesOwnerOnly: "このお気に入り表示は、開いた人だけが操作できます",
   favoriteAdded: "お気に入りに入れました",
   favoriteRemoved: "お気に入りから外しました",
 
@@ -100,13 +143,11 @@ const ja = {
   statsUniqueTracks: "流した曲の種類",
 
   helpTitle: "HotCue の使い方",
-  helpIntro: "ボイスチャンネルに入って `/play 曲名` と入力し、出てきた候補から曲を選びます。候補は入力中にも出ます。",
+  helpIntro: "ボイスチャンネルに入って、下の「曲を追加」を押します。曲名を入れて、出てきた候補から選ぶと流れます。\n流れている間は、操作パネルのボタンで操作できます。",
   helpSections: [
-    ["曲を流す", "`/play` 曲名か URL で再生\n`/playnext` 今の曲の次に流す\n`/playlist` プレイリストをまとめて追加"],
-    ["操作する", "`/pause` 一時停止と再開\n`/skip` `/previous` 次の曲、前の曲\n`/seek` 好きな位置へ移動\n`/volume` 音量\n`/repeat` リピートの切り替え\n`/stop` 止めてキューを空にする"],
-    ["キュー", "`/queue` 一覧、順番の変更、削除\n`/shuffle` シャッフル"],
-    ["お気に入り", "`/like` 今の曲を保存、もう一度で外す\n`/favorites` 一覧からまとめて再生"],
-    ["そのほか", "`/join` `/leave` 参加と退出\n`/lang` 表示言語\n`/stats` 利用状況"]
+    ["曲を流す", "`/play` 曲名か URL で流す\n`/playnext` 今の曲の次に流す\n`/playlist` プレイリストをまとめて追加\n`/favorites` `/history` お気に入りと、最近流れた曲"],
+    ["操作する", "`/pause` `/skip` `/previous` `/stop` パネルのボタンと同じ\n`/seek` 好きな位置へ移動\n`/queue` `/shuffle` 順番の変更、削除、シャッフル\n`/like` 今の曲を保存、もう一度で外す"],
+    ["設定する", "`/settings` 音量、リピート、自動再生、表示言語\n`/leave` ボイスチャンネルから退出"]
   ],
   helpPrefix: (prefix: string) => `\`${prefix}play\` のように、\`/\` の代わりに \`${prefix}\` でも使えます`
 };
@@ -115,6 +156,9 @@ export type Messages = typeof ja;
 
 const en: Messages = {
   languageName: "English",
+  otherLanguage: "日本語にする",
+  on: "On",
+  off: "Off",
   languageSet: (name) => `The display language is now ${name}`,
   errorFallback: "Something went wrong. Please try again in a moment",
 
@@ -154,7 +198,7 @@ const en: Messages = {
   playlistMixNote: "The order and contents of a mix can differ from what YouTube shows you",
 
   panelIdleTitle: "Nothing is playing",
-  panelIdleHint: "Join a voice channel and enter `/play title` to start",
+  panelIdleHint: "Join a voice channel and press Add a track to start",
   panelKeptTitle: "Stopped",
   panelKeptHint: "Join a voice channel and press Resume to continue",
   panelPlaying: "Now playing",
@@ -162,15 +206,44 @@ const en: Messages = {
   panelUpNext: "Up next",
   panelMore: (count) => `and ${count} more`,
   panelRequestedBy: (user) => `Requested by ${user}`,
+  panelAutoplayed: "Picked by autoplay",
+  panelAutoplay: "Autoplay on",
   panelVolume: (volume) => `Volume ${volume}%`,
   panelRepeat: { off: "", track: "Repeating this track", queue: "Repeating the queue" },
-  buttonQueue: "Queue",
+  buttonAdd: "Add a track",
+  buttonQueue: (count) => (count > 0 ? `Queue ${count}` : "Queue"),
+  buttonHistory: "History",
+  buttonSettings: "Settings",
+  buttonHelp: "Help",
   buttonFavorites: "Favorites",
   buttonResume: "Resume",
   buttonLeave: "Leave",
   live: "Live",
 
+  addTitle: "Add a track",
+  addLabel: "Title or YouTube URL",
+  addDescription: "With a title, you can choose from the results",
+  addPlaceholder: "For example: title and artist",
+
+  settingsTitle: "Settings",
+  settingsHint: "These apply to the whole server",
+  settingsVolume: "Volume",
+  settingsQuieter: "Quieter",
+  settingsLouder: "Louder",
+  settingsRepeat: "Repeat",
+  settingsRepeatModes: { off: "Off", track: "This track", queue: "The whole queue" },
+  settingsAutoplay: "Autoplay",
+  settingsAutoplayHint: "Similar tracks follow when the queue runs out",
+  settingsLanguage: "Display language",
+  autoplaySet: { on: "Autoplay is on. Similar tracks follow when the queue runs out", off: "Autoplay is off" },
+
+  welcomeTitle: "Hello, this is HotCue",
+  welcomeIntro: "I play music in your voice channels.",
+  welcomeSteps: ["Join a voice channel", "Press Add a track below and enter a title", "Choose from the results"],
+  welcomeNote: "You can also use `/play title`",
+
   queueTitle: "Queue",
+  queueShuffle: "Shuffle",
   queueEmpty: "No upcoming tracks",
   queueSummary: (count, duration) => `${count === 1 ? "1 track" : `${count} tracks`} ・ ${duration} in total`,
   queuePage: (page, total) => `Page ${page} of ${total}`,
@@ -184,16 +257,27 @@ const en: Messages = {
   queueRemoved: "Removed from the queue",
   close: "Close",
 
-  favoritesTitle: "Favorites",
-  favoritesEmpty: "Nothing saved yet. Press ❤️ on the panel while a track is playing to save it",
-  favoritesSelectPlaceholder: "Choose a track to play or remove",
+  favorites: {
+    title: "Favorites",
+    empty: "Nothing saved yet. Press ❤️ on the panel while a track is playing to save it",
+    placeholder: "Choose a track to play or remove",
+    expired: "This view has expired. Open it again with `/favorites`",
+    ownerOnly: "Only the person who opened these favorites can use them"
+  },
+  history: {
+    title: "History",
+    empty: "Nothing yet. Tracks that play here will show up",
+    placeholder: "Choose a track to play again or save",
+    expired: "This view has expired. Open it again with `/history`",
+    ownerOnly: "Only the person who opened this history can use it"
+  },
+  historyLike: "Add to favorites",
+  historyUnlike: "Remove from favorites",
   favoritesPlay: "Play",
   favoritesRemove: "Remove",
   favoritesPlayAll: "Play all",
   favoritesPlayShuffled: "Play shuffled",
   favoritesQueued: (count) => `Added ${count === 1 ? "1 track" : `${count} tracks`} from your favorites`,
-  favoritesExpired: "This view has expired. Open it again with `/favorites`",
-  favoritesOwnerOnly: "Only the person who opened these favorites can use them",
   favoriteAdded: "Added to your favorites",
   favoriteRemoved: "Removed from your favorites",
 
@@ -209,13 +293,11 @@ const en: Messages = {
   statsUniqueTracks: "Different tracks",
 
   helpTitle: "How to use HotCue",
-  helpIntro: "Join a voice channel, enter `/play title` and choose a track. Suggestions appear while you type.",
+  helpIntro: "Join a voice channel and press Add a track below. Enter a title and choose from the results.\nWhile music plays, use the buttons on the panel.",
   helpSections: [
-    ["Play", "`/play` a title or URL\n`/playnext` play it after the current track\n`/playlist` add a whole playlist"],
-    ["Control", "`/pause` pause or resume\n`/skip` `/previous` next or previous track\n`/seek` move to a position\n`/volume` change the volume\n`/repeat` change the repeat mode\n`/stop` stop and clear the queue"],
-    ["Queue", "`/queue` view, reorder or remove\n`/shuffle` shuffle"],
-    ["Favorites", "`/like` save or unsave the current track\n`/favorites` view and play them"],
-    ["More", "`/join` `/leave` join or leave\n`/lang` display language\n`/stats` statistics"]
+    ["Play", "`/play` a title or URL\n`/playnext` play it after the current track\n`/playlist` add a whole playlist\n`/favorites` `/history` saved tracks and recent ones"],
+    ["Control", "`/pause` `/skip` `/previous` `/stop` same as the buttons\n`/seek` move to a position\n`/queue` `/shuffle` reorder, remove or shuffle\n`/like` save or unsave the current track"],
+    ["Set up", "`/settings` volume, repeat, autoplay and language\n`/leave` leave the voice channel"]
   ],
   helpPrefix: (prefix) => `You can also use \`${prefix}\` instead of \`/\`, as in \`${prefix}play\``
 };

@@ -2,11 +2,13 @@ import { EventEmitter } from "node:events";
 import type pino from "pino";
 import type { AudioPlayer } from "../audio/audio-backend.js";
 import { MusicBotError } from "../errors.js";
+import type { HistoryRepository } from "../storage/history-repository.js";
 import type { QueueRepository } from "../storage/queue-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { StatsRepository } from "../storage/stats-repository.js";
-import type { GuildQueueState, QueueTrack, ResolvedTrack } from "../types/music.js";
+import type { GuildQueueState, QueueTrack, RepeatMode, ResolvedTrack } from "../types/music.js";
 import { KeyedLock } from "../utils/keyed-lock.js";
+import { Autoplay } from "./autoplay.js";
 import { PlaylistLoads, type PlaylistLoad } from "./playlist-loads.js";
 import type { TrackResolver } from "./track-resolver.js";
 import { shuffleInPlace } from "../utils/shuffle.js";
@@ -16,6 +18,7 @@ const FIRST_PLAYLIST_PAGE = 25;
 const NEXT_PLAYLIST_PAGE = 50;
 const FAILURE_RETRY_DELAY_MS = 1500;
 const MAX_HISTORY = 50;
+const AUTOPLAY_ATTEMPTS = 3;
 const NEXT_REPEAT_MODE = { off: "track", track: "queue", queue: "off" } as const;
 
 export interface JoinContext {
@@ -46,6 +49,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   private readonly playlistLoads = new PlaylistLoads();
   private readonly failureTimers = new Map<string, NodeJS.Timeout>();
   private readonly retriedTracks = new Map<string, string>();
+  private readonly autoplay: Autoplay;
   /** Played tracks, newest last. Only kept while the bot runs. */
   private readonly history = new Map<string, QueueTrack[]>();
   /** Changes with every start and stop, so that late events of an older track can be told apart. */
@@ -55,11 +59,13 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     private readonly queues: QueueRepository,
     private readonly stats: StatsRepository,
     private readonly settings: SettingsRepository,
+    private readonly playHistory: HistoryRepository,
     private readonly player: AudioPlayer,
     private readonly tracks: TrackResolver,
     private readonly logger: pino.Logger
   ) {
     super();
+    this.autoplay = new Autoplay(tracks, logger);
     player.on("trackEnd", (guildId) => this.onTrackEnd(guildId));
     player.on("trackFailed", (guildId) => this.onTrackFailed(guildId));
     player.on("voiceDisconnected", (guildId) => this.onVoiceDisconnected(guildId));
@@ -334,12 +340,24 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
 
   /** Off, then the current track, then the whole queue. */
   async cycleRepeat(guildId: string): Promise<GuildQueueState> {
+    return this.setRepeat(guildId, (current) => NEXT_REPEAT_MODE[current]);
+  }
+
+  async setRepeat(guildId: string, choose: (current: RepeatMode) => RepeatMode): Promise<GuildQueueState> {
     return this.lock.run(guildId, async () => {
       const state = this.getQueue(guildId);
-      state.repeatMode = NEXT_REPEAT_MODE[state.repeatMode];
+      state.repeatMode = choose(state.repeatMode);
       this.queues.save(state);
+      this.prepareAutoplay(state);
       return state;
     });
+  }
+
+  /** When the queue runs out, similar tracks follow. */
+  setAutoplay(guildId: string, enabled: boolean): void {
+    this.settings.setAutoplay(guildId, enabled);
+    this.autoplay.clear(guildId);
+    this.prepareAutoplay(this.getQueue(guildId));
   }
 
   async shuffle(guildId: string): Promise<GuildQueueState> {
@@ -465,6 +483,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       }
     }
 
+    const last = state.currentTrack;
     if (state.currentTrack && !failed) {
       this.remember(guildId, state.currentTrack);
       if (state.repeatMode === "queue") {
@@ -476,7 +495,36 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       this.emit("trackAdvanced", guildId);
       return;
     }
+    if (last && (await this.playSimilar(state, last))) {
+      this.emit("trackAdvanced", guildId);
+      return;
+    }
     await this.finishQueue(state);
+  }
+
+  private async playSimilar(state: GuildQueueState, last: QueueTrack): Promise<boolean> {
+    const { guildId } = state;
+    for (let attempt = 0; attempt < AUTOPLAY_ATTEMPTS && this.wantsAutoplay(state); attempt += 1) {
+      state.currentTrack = await this.autoplay.next(guildId, last, this.history.get(guildId) ?? []);
+      if (!state.currentTrack) {
+        return false;
+      }
+      if (await this.startCurrent(state, true)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private wantsAutoplay({ guildId, repeatMode }: GuildQueueState): boolean {
+    return repeatMode === "off" && this.settings.hasAutoplay(guildId);
+  }
+
+  private prepareAutoplay(state: GuildQueueState): void {
+    const { guildId, currentTrack, upcomingTracks } = state;
+    if (currentTrack && upcomingTracks.length === 0 && this.wantsAutoplay(state)) {
+      this.autoplay.prepare(guildId, currentTrack, this.history.get(guildId) ?? []);
+    }
   }
 
   private async finishQueue(state: GuildQueueState): Promise<void> {
@@ -502,8 +550,13 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
         state.currentTrack = playable;
         state.isPaused = false;
         this.queues.save(state);
-        this.recordPlay(playable);
+        this.recordPlay(guildId, playable);
         this.prefetch(state);
+        if (playable.requestedBy) {
+          // What people choose decides what is similar.
+          this.autoplay.clear(guildId);
+        }
+        this.prepareAutoplay(state);
         this.logger.info({ guildId, trackTitle: playable.title }, "Playing track");
         return true;
       } catch (error) {
@@ -590,6 +643,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
 
   private resetPlayback(guildId: string): void {
     this.playlistLoads.cancelAll(guildId);
+    this.autoplay.clear(guildId);
     this.clearFailureTimer(guildId);
     this.retriedTracks.delete(guildId);
     this.nextPlaybackId(guildId);
@@ -618,8 +672,9 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     this.tracks.prefetch(state.upcomingTracks.slice(0, PREFETCH_COUNT));
   }
 
-  private recordPlay(track: QueueTrack): void {
+  private recordPlay(guildId: string, track: QueueTrack): void {
     try {
+      this.playHistory.add(guildId, track);
       this.stats.recordPlay(track.trackId);
     } catch (error) {
       this.logger.warn({ err: error }, "Failed to record a play");

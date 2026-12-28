@@ -1,9 +1,18 @@
-import { ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonStyle,
+  ContainerBuilder,
+  SectionBuilder,
+  TextDisplayBuilder,
+  ThumbnailBuilder,
+  type ButtonBuilder
+} from "discord.js";
 import { getMessages, type Messages } from "../i18n/messages.js";
 import type { QueuePosition } from "../queue/music-service.js";
 import type { PlayStats } from "../storage/stats-repository.js";
 import type { LanguageCode, ResolvedTrack } from "../types/music.js";
 import { formatDuration, trackLink } from "../utils/format.js";
+import { addTrackButton } from "./add-track.js";
 
 export const COLORS = {
   brand: 0xe8743b,
@@ -61,7 +70,10 @@ export function playlistCard(language: LanguageCode, trackCount: number, isMix: 
 export function helpCard(language: LanguageCode, prefix: string): ContainerBuilder {
   const text = getMessages(language);
   const sections = text.helpSections.map(([title, body]) => `**${title}**\n${body}`);
-  return textCard([`## ${text.helpTitle}`, text.helpIntro, ...sections, `-# ${text.helpPrefix(prefix)}`].join("\n\n"));
+  const content = [`## ${text.helpTitle}`, text.helpIntro, ...sections, `-# ${text.helpPrefix(prefix)}`].join("\n\n");
+  return textCard(content).addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(addTrackButton(text, ButtonStyle.Primary))
+  );
 }
 
 export function statsCard(

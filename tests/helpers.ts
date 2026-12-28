@@ -12,6 +12,7 @@ import { MusicService } from "../src/queue/music-service.js";
 import { TrackResolver } from "../src/queue/track-resolver.js";
 import { createDatabase } from "../src/storage/database.js";
 import { FavoritesRepository } from "../src/storage/favorites-repository.js";
+import { HistoryRepository } from "../src/storage/history-repository.js";
 import { QueueRepository } from "../src/storage/queue-repository.js";
 import { SettingsRepository } from "../src/storage/settings-repository.js";
 import { StatsRepository } from "../src/storage/stats-repository.js";
@@ -105,13 +106,14 @@ export function createHarness() {
   const stats = new StatsRepository(database);
   const settings = new SettingsRepository(database);
   const favorites = new FavoritesRepository(database);
+  const history = new HistoryRepository(database);
   const player = new FakePlayer();
   const source = new FakeSource();
-  const service = new MusicService(queues, stats, settings, player, new TrackResolver(source, silent), silent);
+  const service = new MusicService(queues, stats, settings, history, player, new TrackResolver(source, silent), silent);
   const add = (name: string) => service.enqueueUrl(context, `https://www.youtube.com/watch?v=${name}`, "user-1");
   const titles = () => {
     const { currentTrack, upcomingTracks } = service.getQueue("guild-1");
     return [currentTrack?.trackId ?? null, ...upcomingTracks.map((track) => track.trackId)];
   };
-  return { database, queues, stats, settings, favorites, player, source, service, add, titles };
+  return { database, queues, stats, settings, favorites, history, player, source, service, add, titles };
 }

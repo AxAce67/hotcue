@@ -4,8 +4,10 @@ import type { CommandHandler } from "../commands/command-handler.js";
 import { createInteractionContext } from "../commands/context.js";
 import { getOptionName, isCommandName } from "../commands/definitions.js";
 import { translateError } from "../i18n/error-messages.js";
+import { getMessages } from "../i18n/messages.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
-import { parsePanelButtonId, toCommand } from "../ui/control-panel.js";
+import { addTrackModal, isAddTrackId, readAddTrackModal } from "../ui/add-track.js";
+import { parsePanelButtonId } from "../ui/control-panel.js";
 import { errorCard } from "../ui/cards.js";
 import { replyPrivately, type ComponentInteraction } from "../ui/reply.js";
 import type { Suggestions } from "../ui/suggestions.js";
@@ -20,6 +22,9 @@ export function registerInteractions(
   logger: pino.Logger
 ): void {
   const handle = async (interaction: Interaction) => {
+    if (interaction.guildId) {
+      settings.suggestLanguage(interaction.guildId, interaction.locale);
+    }
     if (interaction.isAutocomplete()) {
       const language = settings.getLanguage(interaction.guildId ?? "");
       await interaction.respond(await suggestions.find(interaction.user.id, interaction.options.getFocused(), language));
@@ -29,6 +34,13 @@ export function registerInteractions(
       const option = getOptionName(interaction.commandName);
       const argument = option ? interaction.options.getString(option, true) : "";
       await commands.run(interaction.commandName, createInteractionContext(interaction), argument);
+    } else if (interaction.isModalSubmit() && isAddTrackId(interaction.customId)) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await commands.run("play", createInteractionContext(interaction), readAddTrackModal(interaction.fields));
+    } else if (interaction.isButton() && isAddTrackId(interaction.customId)) {
+      // Says so before someone types a title for nothing.
+      commands.requireVoice(createInteractionContext(interaction));
+      await interaction.showModal(addTrackModal(getMessages(settings.getLanguage(interaction.guildId ?? ""))));
     } else if (interaction.isButton() || interaction.isStringSelectMenu()) {
       for (const view of views) {
         if (await view.handle(interaction)) {
@@ -38,8 +50,7 @@ export function registerInteractions(
       const action = interaction.isButton() ? parsePanelButtonId(interaction.customId) : null;
       if (action && interaction.isButton()) {
         await interaction.deferUpdate();
-        const { name, argument } = toCommand(action, settings.getVolume(interaction.guildId ?? ""));
-        await commands.run(name, createInteractionContext(interaction), argument);
+        await commands.run(action, createInteractionContext(interaction));
       }
     }
   };
@@ -54,7 +65,12 @@ export function registerInteractions(
         return;
       }
       logCommandError(logger, error, interaction.guildId);
-      if (interaction.isChatInputCommand() || interaction.isButton() || interaction.isStringSelectMenu()) {
+      if (
+        interaction.isChatInputCommand() ||
+        interaction.isModalSubmit() ||
+        interaction.isButton() ||
+        interaction.isStringSelectMenu()
+      ) {
         const language = interaction.guildId ? settings.getLanguage(interaction.guildId) : "ja";
         await replyPrivately(interaction, errorCard(translateError(language, error))).catch(
           (replyError) => logger.warn({ err: replyError }, "Failed to report an error to the user")
