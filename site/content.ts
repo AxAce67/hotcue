@@ -28,9 +28,10 @@ const ja = {
     title: "リンクでも、曲名でも。",
     link: ["YouTube のリンクを貼る", "<code>/play</code> のあとに、動画のリンクを貼って送るだけです。"],
     linkAlt: "Discord の入力欄に、/play と YouTube のリンクを入れたところ",
-    find: ["曲名で探す", "<code>/play</code> のあとに曲名を入れると、候補が並びます。選んで送れば流れます。"],
+    find: ["曲名で探す", "<code>/play</code> のあとに曲名を入れて、並んだ候補から選びます。"],
     findAlt: "Discord の入力欄に /play と曲名を入れて、曲の候補が並んだところ",
-    playlist: ["プレイリストごと入れる", "<code>/playlist</code> なら、プレイリストのリンクひとつで、まとめてキューに入ります。"]
+    playlist: ["プレイリストごと入れる", "<code>/playlist</code> なら、リンクひとつで全部の曲がキューに入ります。"],
+    playlistAlt: "Discord の入力欄に、/playlist とプレイリストのリンクを入れたところ"
   },
   queue: {
     title: "あとは、ボタンだけ。",
@@ -95,9 +96,10 @@ const en: typeof ja = {
     title: "A link or a title. Both work.",
     link: ["Paste a YouTube link", "Type <code>/play</code>, paste the link of a video and send it."],
     linkAlt: "The message box in Discord with /play and a YouTube link",
-    find: ["Search by title", "Type <code>/play</code> and a title, and suggestions appear. Pick one and send it."],
+    find: ["Search by title", "Type <code>/play</code> and a title, then pick one of the suggestions."],
     findAlt: "The message box in Discord with /play and a title, and a list of suggestions above it",
-    playlist: ["Add a whole playlist", "With <code>/playlist</code>, one link puts every track in the queue."]
+    playlist: ["Add a whole playlist", "With <code>/playlist</code>, one link puts every track in the queue."],
+    playlistAlt: "The message box in Discord with /playlist and the link of a playlist"
   },
   queue: {
     title: "The rest is just buttons",

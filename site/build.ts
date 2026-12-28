@@ -67,15 +67,16 @@ ${body}
 function landing(lang: Lang): string {
   const t = content[lang];
   const add = IS_OPEN ? `<a class="add" href="${INVITE}">${t.add}</a>` : `<span class="add soon">${t.soon}</span>`;
-  const way = ([name, text]: string[]) => `<h3>${name}</h3><p>${text}</p>`;
+  const way = ([name, text]: string[], image: string, height: number, alt: string) =>
+    `<div><h3>${name}</h3><p>${text}</p><img class="shot" src="/img/way-${image}-${lang}.webp" width="1090" height="${height}" loading="lazy" alt="${alt}"></div>`;
   const body = `<section class="hero split">
 <div class="words"><h1>${t.h1}</h1><p>${t.lead}</p><p class="actions">${add}<span>${IS_OPEN ? t.free : t.soonNote}</span></p></div>
 <img class="panel" src="/img/panel-${lang}.webp" width="500" height="706" alt="${t.panelAlt}">
 </section>
 <section class="ways" id="ways"><div class="wrap"><h2>${t.ways.title}</h2>
-<div class="pair"><div>${way(t.ways.link)}<img class="shot" src="/img/link-${lang}.webp" width="960" height="210" loading="lazy" alt="${t.ways.linkAlt}">
-<div class="also">${way(t.ways.playlist)}</div></div>
-<div>${way(t.ways.find)}<img class="shot" src="/img/find-${lang}.webp" width="1090" height="${lang === "ja" ? 762 : 678}" loading="lazy" alt="${t.ways.findAlt}"></div></div></div></section>
+<div class="pair"><div>${way(t.ways.link, "link", 226, t.ways.linkAlt)}
+${way(t.ways.playlist, "list", 326, t.ways.playlistAlt)}</div>
+<div>${way(t.ways.find, "find", 847, t.ways.findAlt)}</div></div></div></section>
 <section class="wrap queue"><img class="shot" src="/img/queue-${lang}.webp" width="860" height="503" loading="lazy" alt="${t.queue.alt}">
 <div><h2>${t.queue.title}</h2><p>${t.queue.text}</p><p>${t.queue.more}</p></div></section>
 <section class="more" id="features"><div class="wrap"><h2>${t.features.title}</h2>

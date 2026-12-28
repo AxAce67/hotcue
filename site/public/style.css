@@ -44,12 +44,12 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 .panel{justify-self:end;width:min(100%,500px,max(300px,(100svh - 136px)*.708))}
 
 .ways{background:#000;color:#fff}
-.pair{margin-top:clamp(40px,5vw,64px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(44px,5vw,72px);align-items:start}
+.pair{margin-top:clamp(40px,5vw,64px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(44px,5vw,72px)}
 .ways h3{font-size:26px}
 .ways p{margin-top:8px;color:#e2e2e2}
 .ways code{background:var(--orange);color:#000;border-radius:7px;padding:2px 9px}
 .ways .shot{margin-top:22px}
-.also{margin-top:clamp(36px,4vw,52px)}
+.pair>div{display:flex;flex-direction:column;justify-content:space-between;gap:36px}
 .shot{width:100%;border:7px solid #000;border-radius:18px;background:#393a41}
 .ways .shot{border-color:#fff}
 
