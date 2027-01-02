@@ -30,7 +30,7 @@ const ja = {
     linkAlt: "Discord の入力欄に、/play と YouTube のリンクを入れたところ",
     find: ["曲名で探す", "<code>/play</code> のあとに曲名を入れて、並んだ候補から選びます。"],
     findAlt: "Discord の入力欄に /play と曲名を入れて、曲の候補が並んだところ",
-    playlist: ["プレイリストごと入れる", "<code>/playlist</code> なら、リンクひとつで全部の曲がキューに入ります。"],
+    playlist: ["プレイリストごと入れる", "<code>/playlist</code> なら、リンクひとつで100曲までまとめてキューに入ります。"],
     playlistAlt: "Discord の入力欄に、/playlist とプレイリストのリンクを入れたところ"
   },
   queue: {
@@ -45,18 +45,20 @@ const ja = {
       ["お気に入り", "パネルの ❤️ で保存。1人500曲まで、どのサーバーでも使えます。"],
       ["自動再生", "キューが空になっても、似た曲が続きます。"],
       ["履歴", "最近流れた曲を、もう一度。だれが流したかは残しません。"],
-      ["続きから再開", "bot が再起動しても、キューはそのまま残ります。"],
+      ["続きから再開", "間違えて止めても、10分以内なら元に戻せます。再起動してもキューは残ります。"],
+      ["音の効果", "低音を強く、ナイトコア、ゆっくり。設定から選べます。"],
+      ["スリープタイマー", "決めた時間か、今の曲が終わったところで止まります。"],
       ["聞きたい位置へ", "<code>/seek 1:30</code> のように打つと、曲の途中へ飛べます。"],
       ["日本語と英語", "サーバーごとに、表示を切り替えられます。"]
     ]
   },
   commands: {
     title: "コマンド",
-    lead: "ボタンでできることは、コマンドでもできます。",
+    lead: "よく使う操作は、コマンドでもできます。",
     groups: [
       ["流す", [["/play", "曲名か URL で流す"], ["/playnext", "今の曲の次に流す"], ["/playlist", "プレイリストをまとめて追加"], ["/favorites", "お気に入りから流す"], ["/history", "最近流れた曲"]]],
       ["操作する", [["/pause", "一時停止と再開"], ["/skip", "次の曲へ"], ["/previous", "前の曲へ"], ["/seek", "好きな位置へ移動"], ["/stop", "止めてキューを空にする"], ["/leave", "ボイスチャンネルから退出"]]],
-      ["キューと設定", [["/queue", "キューを見る、変える"], ["/shuffle", "順番を混ぜる"], ["/like", "今の曲を保存する"], ["/settings", "音量、リピート、自動再生、言語"], ["/help", "使い方を見る"]]]
+      ["キューと設定", [["/queue", "キューを見る、変える"], ["/shuffle", "順番を混ぜる"], ["/like", "今の曲を保存する"], ["/settings", "音量や音の効果など"], ["/help", "使い方を見る"]]]
     ] as [string, [string, string][]][]
   },
   faq: {
@@ -98,7 +100,7 @@ const en: typeof ja = {
     linkAlt: "The message box in Discord with /play and a YouTube link",
     find: ["Search by title", "Type <code>/play</code> and a title, then pick one of the suggestions."],
     findAlt: "The message box in Discord with /play and a title, and a list of suggestions above it",
-    playlist: ["Add a whole playlist", "With <code>/playlist</code>, one link puts every track in the queue."],
+    playlist: ["Add a whole playlist", "With <code>/playlist</code>, one link adds up to 100 tracks to the queue."],
     playlistAlt: "The message box in Discord with /playlist and the link of a playlist"
   },
   queue: {
@@ -113,18 +115,20 @@ const en: typeof ja = {
       ["Favorites", "Save tracks with ❤️. Up to 500 per person, on every server."],
       ["Autoplay", "Similar tracks follow when the queue runs out."],
       ["History", "Play recent tracks again. Who asked for them is not kept."],
-      ["Picks up again", "The queue survives a restart of the bot."],
+      ["Picks up again", "Stopped by mistake? Undo it within 10 minutes. The queue also survives a restart."],
+      ["Sound effects", "More bass, nightcore or slow. Choose one in the settings."],
+      ["Sleep timer", "The music stops at the time you choose, or after this track."],
       ["Jump to a position", "Type <code>/seek 1:30</code> to move within the track."],
       ["Two languages", "Each server can choose English or Japanese."]
     ]
   },
   commands: {
     title: "Commands",
-    lead: "Everything that the buttons do also works as a command.",
+    lead: "The most common buttons also work as commands.",
     groups: [
       ["Play", [["/play", "Play a title or URL"], ["/playnext", "Play it after this track"], ["/playlist", "Add a whole playlist"], ["/favorites", "Play from your favorites"], ["/history", "Recent tracks"]]],
       ["Control", [["/pause", "Pause and resume"], ["/skip", "Next track"], ["/previous", "Previous track"], ["/seek", "Jump to a position"], ["/stop", "Stop and empty the queue"], ["/leave", "Leave the voice channel"]]],
-      ["Queue and settings", [["/queue", "See and change the queue"], ["/shuffle", "Mix the order"], ["/like", "Save the current track"], ["/settings", "Volume, repeat, autoplay, language"], ["/help", "How to use HotCue"]]]
+      ["Queue and settings", [["/queue", "See and change the queue"], ["/shuffle", "Mix the order"], ["/like", "Save the current track"], ["/settings", "Volume, effects and more"], ["/help", "How to use HotCue"]]]
     ]
   },
   faq: {
@@ -271,7 +275,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
   privacy: {
     ja: {
       title: "プライバシーポリシー",
-      updated: "最終更新 2026年12月29日",
+      updated: "最終更新 2027年1月3日",
       intro: "HotCue とこのサイトが扱う情報、使う目的、残す期間の説明です。会話の録音はしません。",
       contents: "目次",
       sections: [
@@ -279,8 +283,8 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
           "HotCue は、動かすために必要な次の情報を保存します。",
           { table: [
             ["情報", "内容", "残す期間"],
-            ["サーバーの設定", "サーバーの ID、言語、音量、自動再生", "変更するまで。bot を外しても残ります"],
-            ["キュー", "曲名、URL、曲を頼んだ人のユーザー ID、チャンネルとパネルの ID、再生の状態", "曲は、流れ終わるか止めるまで。チャンネルとパネルの ID は、退出させるまで"],
+            ["サーバーの設定", "サーバーの ID、言語、音量、自動再生、音の効果、投票でスキップ", "変更するまで。bot を外しても残ります"],
+            ["キュー", "曲名、URL、曲を頼んだ人のユーザー ID、チャンネルとパネルの ID、再生の状態", "曲は、流れ終わるか止めるまで。止めた曲は、元に戻せるように約10分だけ残します。チャンネルとパネルの ID は、退出させるまで"],
             ["履歴", "サーバーの ID、曲名、URL、流れた日時。だれが頼んだかは含みません", "30日、最大100曲。bot を外すと消えます"],
             ["お気に入り", "あなたのユーザー ID、曲名、URL、入れた日時", "あなたが外すか、まとめて消すまで。最大500曲"],
             ["利用の合計", "再生した回数と、流れたことのある動画の ID。人やサーバーとは結び付けません", "期限なし"],
@@ -305,7 +309,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
           [
             "自分のデータをまとめて：<code>/settings</code> の「あなたのデータ」で「消す」を押すと、お気に入りと、キューの曲に付いたユーザー ID が、すべてのサーバーの分まとめて消えます。",
             "お気に入りを1曲ずつ：一覧から曲を選んで「外す」を押すと、すぐに消えます。",
-            "キュー：停止ボタンを押すと、曲が消えます。<code>/leave</code> で退出させると、すべて消えます。",
+            "キュー：停止ボタンを押すか、<code>/leave</code> で退出させると消えます。元に戻せるように、曲だけは約10分残ります。",
             "履歴：HotCue をサーバーから外すと消えます。",
             "そのほか：下の連絡先から知らせてください。"
           ]
@@ -321,7 +325,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
     },
     en: {
       title: "Privacy Policy",
-      updated: "Last updated 29 December 2026",
+      updated: "Last updated 3 January 2027",
       intro: "What HotCue and this website handle, what it is for, and how long it is kept. Conversations are not recorded.",
       contents: "Contents",
       sections: [
@@ -329,8 +333,8 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
           "HotCue stores the following, which it needs in order to work.",
           { table: [
             ["Information", "Contents", "Kept for"],
-            ["Server settings", "Server ID, language, volume, autoplay", "Until changed. They remain after the bot is removed"],
-            ["Queue", "Titles, URLs, the user ID of whoever asked for each track, channel and panel IDs, playback state", "Tracks: until they have played or are stopped. Channel and panel IDs: until the bot is told to leave"],
+            ["Server settings", "Server ID, language, volume, autoplay, sound effect, vote to skip", "Until changed. They remain after the bot is removed"],
+            ["Queue", "Titles, URLs, the user ID of whoever asked for each track, channel and panel IDs, playback state", "Tracks: until they have played or are stopped. Stopped tracks stay for about 10 minutes, so that you can undo it. Channel and panel IDs: until the bot is told to leave"],
             ["History", "Server ID, titles, URLs and times. It does not include who asked", "30 days, up to 100 tracks. Deleted when the bot is removed"],
             ["Favorites", "Your user ID, titles, URLs and the time you saved them", "Until you remove or delete them. Up to 500 tracks"],
             ["Totals", "Number of plays and the IDs of videos that have been played, not linked to people or servers", "No limit"],
@@ -353,7 +357,7 @@ export const documents: Record<"terms" | "privacy", Record<Lang, Document>> = {
           [
             "All your data: open <code>/settings</code> and press Delete under Your data. This deletes your favorites, and your user ID on tracks in the queue, for every server.",
             "Single favorites: choose a track in the list and press Remove. It is deleted at once.",
-            "Queue: the stop button deletes the tracks, and <code>/leave</code> deletes everything.",
+            "Queue: the stop button or <code>/leave</code> deletes it. The tracks stay for about 10 minutes, so that you can undo it.",
             "History: remove HotCue from the server.",
             "Anything else: get in touch as described below."
           ]
