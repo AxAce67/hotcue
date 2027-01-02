@@ -29,8 +29,19 @@ it("does not search for nothing or for a URL", async () => {
   const { favorites, search, suggestions } = create(async () => []);
   favorites.add("user-1", makeTrack("a"));
   expect(await suggestions.find("user-1", "", "ja")).toHaveLength(1);
-  expect(await suggestions.find("user-1", "https://youtu.be/a", "ja")).toEqual([]);
+  expect(await suggestions.find("user-1", "https://example.com/a", "ja")).toEqual([]);
+  expect(await suggestions.find("user-1", "https://youtu.be/a?t=5", "ja")).toEqual([
+    { name: "▶ このリンクを流す", value: "https://youtu.be/a?t=5" }
+  ]);
   expect(search).not.toHaveBeenCalled();
+});
+
+it("shortens a long link, but keeps where it starts", async () => {
+  const { suggestions } = create(async () => []);
+  const url = `https://www.youtube.com/watch?v=abc&t=1m5s&list=${"x".repeat(100)}`;
+  expect(await suggestions.find("user-1", url, "en")).toEqual([
+    { name: "▶ Play this link", value: "https://www.youtube.com/watch?v=abc&t=65" }
+  ]);
 });
 
 it("answers in time when the search is slow or fails", async () => {

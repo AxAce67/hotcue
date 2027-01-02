@@ -6,12 +6,13 @@ import type { FavoritesRepository } from "../storage/favorites-repository.js";
 import type { LanguageCode, ResolvedTrack } from "../types/music.js";
 import { CachedLoader, ExpiringCache } from "../utils/expiring-cache.js";
 import { truncate } from "../utils/format.js";
-import { normalizeVideoUrl, parseUrl } from "../utils/youtube-url.js";
+import { getStartTime, isYoutubeUrl, normalizeVideoUrl, parseUrl } from "../utils/youtube-url.js";
 import { formatLength } from "./cards.js";
 
 const MAX_CHOICES = 10;
 const MAX_SAVED_CHOICES = 3;
 const MAX_LABEL_LENGTH = 100;
+const MAX_VALUE_LENGTH = 100;
 
 /** Tracks to choose from while someone is still typing a command. */
 export class Suggestions {
@@ -33,7 +34,8 @@ export class Suggestions {
     const query = input.trim();
     const text = getMessages(language);
     if (parseUrl(query)) {
-      return [];
+      const value = shortenLink(query);
+      return isYoutubeUrl(query) && value.length <= MAX_VALUE_LENGTH ? [{ name: text.suggestLink, value }] : [];
     }
 
     const saved = this.findSaved(userId, query);
@@ -54,7 +56,7 @@ export class Suggestions {
   private offer(tracks: ResolvedTrack[], text: Messages): ApplicationCommandOptionChoiceData<string>[] {
     const byUrl = new Map(tracks.map((track) => [normalizeVideoUrl(track.url), track]));
     return [...byUrl]
-      .filter(([url]) => url.length <= 100)
+      .filter(([url]) => url.length <= MAX_VALUE_LENGTH)
       .slice(0, MAX_CHOICES)
       .map(([value, track]) => {
         // Without this, Lavalink would open the video itself.
@@ -81,6 +83,15 @@ export class Suggestions {
     }
     return isNewest;
   }
+}
+
+/** Discord accepts choices of up to 100 characters, and shared links can be longer. */
+function shortenLink(url: string): string {
+  if (url.length <= MAX_VALUE_LENGTH) {
+    return url;
+  }
+  const startAtMs = getStartTime(url);
+  return normalizeVideoUrl(url) + (startAtMs ? `&t=${startAtMs / 1000}` : "");
 }
 
 function label(track: ResolvedTrack, text: Messages): string {

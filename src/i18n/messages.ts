@@ -140,6 +140,7 @@ const ja = {
   welcomeIntro: "ボイスチャンネルに入って「曲を追加」を押すと、音楽が流れます",
 
   queueTitle: "キュー",
+  suggestLink: "▶ このリンクを流す",
   queueShuffle: "シャッフル",
   queueEmpty: "次に流す曲はありません",
   queueAutoplay: "このあとは、似た曲が自動で続きます",
@@ -338,6 +339,7 @@ const en: Messages = {
   welcomeIntro: "Join a voice channel and press Add a track to play music",
 
   queueTitle: "Queue",
+  suggestLink: "▶ Play this link",
   queueShuffle: "Shuffle",
   queueEmpty: "No upcoming tracks",
   queueAutoplay: "Similar tracks will follow",
