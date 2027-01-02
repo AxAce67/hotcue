@@ -41,7 +41,7 @@ h1{font-size:clamp(38px,6.1vw,84px);line-height:1.16;letter-spacing:-.03em}
 .hero.split{display:grid;grid-template-columns:minmax(0,1fr) min(42%,500px);align-items:center;gap:32px;padding:8px var(--side) 40px}
 .hero.split .words{padding:0}
 @media(min-width:861px){.hero.split .words{container-type:inline-size}.hero.split h1{font-size:min(9.7cqi,72px)}}
-.panel{justify-self:end;width:min(100%,500px,max(300px,(100svh - 136px)*.708))}
+.panel{justify-self:end;width:min(100%,500px,max(300px,(100svh - 136px)*.68))}
 
 .ways{background:#000;color:#fff}
 .pair{margin-top:clamp(40px,5vw,64px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(44px,5vw,72px)}

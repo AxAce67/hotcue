@@ -64,6 +64,8 @@ ${body}
 `;
 }
 
+const PANEL_HEIGHT: Record<Lang, number> = { ja: 725, en: 743 };
+
 function landing(lang: Lang): string {
   const t = content[lang];
   const add = IS_OPEN ? `<a class="add" href="${INVITE}">${t.add}</a>` : `<span class="add soon">${t.soon}</span>`;
@@ -71,7 +73,7 @@ function landing(lang: Lang): string {
     `<div><h3>${name}</h3><p>${text}</p><img class="shot" src="/img/way-${image}-${lang}.webp" width="1090" height="${height}" loading="lazy" alt="${alt}"></div>`;
   const body = `<section class="hero split">
 <div class="words"><h1>${t.h1}</h1><p>${t.lead}</p><p class="actions">${add}<span>${IS_OPEN ? t.free : t.soonNote}</span></p></div>
-<img class="panel" src="/img/panel-${lang}.webp" width="500" height="706" alt="${t.panelAlt}">
+<img class="panel" src="/img/player-${lang}.webp" width="500" height="${PANEL_HEIGHT[lang]}" alt="${t.panelAlt}">
 </section>
 <section class="ways" id="ways"><div class="wrap"><h2>${t.ways.title}</h2>
 <div class="pair"><div>${way(t.ways.link, "link", 226, t.ways.linkAlt)}
@@ -111,7 +113,7 @@ function notFound(lang: Lang): string {
   const { missing: t, footer } = content[lang];
   const body = `<section class="hero split missing">
 <div class="words"><p class="code">404</p><h1>${t.title}</h1><p>${t.lead}</p><p class="actions"><a class="add" href="${home(lang)}">${footer.home}</a></p></div>
-<img class="panel" src="/img/panel-${lang}.webp" width="500" height="706" alt="">
+<img class="panel" src="/img/player-${lang}.webp" width="500" height="${PANEL_HEIGHT[lang]}" alt="">
 </section>`;
   return page(lang, "404.html", `${t.title.replace("<br>", "")}${lang === "ja" ? "｜" : " – "}HotCue`, t.lead, body)
     .replace(/<link rel="(canonical|alternate)"[^>]*>\n/g, "")

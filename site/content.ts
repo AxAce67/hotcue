@@ -66,8 +66,8 @@ const ja = {
     items: [
       ["料金はかかりますか？", "かかりません。すべての機能を無料で使えます。"],
       ["再生できない曲があるのはなぜですか？", "YouTube がその動画の再生を許可していないことがあります。同じ曲の別の動画を試してください。"],
-      ["だれでも操作できますか？", "HotCue と同じボイスチャンネルにいる人なら、だれでも操作できます。"],
-      ["ずっと入ったままになりますか？", "だれもいなくなって約3分、または曲が終わって約10分たつと、自動で退出します。"],
+      ["だれでも操作できますか？", "HotCue と同じボイスチャンネルにいる人なら、だれでも操作できます。スキップを投票制にすることもできます。"],
+      ["ずっと入ったままになりますか？", "だれもいなくなって約3分、曲が終わって約10分、または一時停止のまま約30分たつと、自動で退出します。"],
       ["会話は録音されますか？", "録音も保存もしません。HotCue は音楽を流すだけです。"],
       ["どんな情報を保存しますか？", `サーバーの設定、キュー、最近流れた曲、お気に入りです。くわしくは${link("/privacy/", "プライバシーポリシー")}を見てください。`]
     ]
@@ -136,8 +136,8 @@ const en: typeof ja = {
     items: [
       ["Does it cost anything?", "No. Every feature is free."],
       ["Why do some tracks not play?", "YouTube may not allow that video to be played. Try another video of the same track."],
-      ["Who can control it?", "Anyone who is in the same voice channel as HotCue."],
-      ["Does it stay in the channel forever?", "No. It leaves about 3 minutes after everyone has gone, or about 10 minutes after the music ends."],
+      ["Who can control it?", "Anyone who is in the same voice channel as HotCue. A server can also choose to vote before a track is skipped."],
+      ["Does it stay in the channel forever?", "No. It leaves about 3 minutes after everyone has gone, about 10 minutes after the music ends, or after about 30 minutes on pause."],
       ["Does it record our conversations?", "No. It neither records nor stores them. HotCue only plays music."],
       ["What does it store?", `Server settings, the queue, recent tracks and favorites. The ${link("/en/privacy/", "Privacy Policy")} has the details.`]
     ]
