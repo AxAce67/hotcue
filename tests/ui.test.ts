@@ -53,10 +53,10 @@ describe("control panel", () => {
     const actions = buttons.map((button) => parsePanelButtonId(button.custom_id));
     expect(actions).toEqual([
       ...["previous", "rewind", "pause", "forward", "skip"],
-      ...["repeat", "shuffle", "like", "stop"],
+      ...["repeat", "like", "stop"],
       ...[null, "queue", "favorites", "settings"]
     ]);
-    expect(buttons[9]!.custom_id).toBe("addtrack");
+    expect(buttons[8]!.custom_id).toBe("addtrack");
     expect(parsePanelButtonId("queueview:next:g")).toBeNull();
   });
 
@@ -116,7 +116,7 @@ describe("control panel", () => {
   it("cannot jump within a live stream", () => {
     const { buttons } = describePanel({ currentTrack: makeTrack("a", { durationMs: 0 }) });
     expect(buttons.filter(({ disabled }) => disabled).map(({ custom_id }) => custom_id.split(":")[1])).toEqual([
-      ...["previous", "rewind", "forward", "shuffle"]
+      ...["previous", "rewind", "forward"]
     ]);
   });
 

@@ -19,7 +19,6 @@ const PANEL_ACTIONS = [
   "forward",
   "skip",
   "repeat",
-  "shuffle",
   "stop",
   "like",
   "queue",
@@ -133,7 +132,6 @@ function buildButtons(view: PanelView, text: Messages): ActionRowBuilder<ButtonB
           emoji: state.repeatMode === "track" ? "🔂" : "🔁",
           style: repeats ? ButtonStyle.Success : ButtonStyle.Secondary
         }),
-        button("shuffle", { emoji: "🔀", enabled: waiting > 1 }),
         button("like", { emoji: "❤️" }),
         button("stop", { emoji: "⏹️" })
       ),

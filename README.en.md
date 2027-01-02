@@ -13,7 +13,7 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 
 - Search by title, or play from a URL or playlist
 - Add a track from the control panel, without any command
-- Panel buttons for pause, skip, 10 seconds back and forward, repeat, shuffle, stop, favorites and settings
+- Panel buttons for pause, skip, 10 seconds back and forward, repeat, stop, favorites and settings
 - The panel shows who did what
 - Stopped by mistake? Undo brings the queue back within 10 minutes, where it left off
 - Sound effects: more bass, nightcore, slow
