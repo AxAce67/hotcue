@@ -8,7 +8,7 @@ import {
   type ButtonBuilder
 } from "discord.js";
 import { getMessages, type Messages } from "../i18n/messages.js";
-import type { QueuePosition } from "../queue/music-service.js";
+import type { EnqueueResult, QueuePosition } from "../queue/music-service.js";
 import type { PlayStats } from "../storage/stats-repository.js";
 import type { LanguageCode, ResolvedTrack } from "../types/music.js";
 import { formatDuration, trackLink } from "../utils/format.js";
@@ -62,9 +62,14 @@ export function trackCard(language: LanguageCode, heading: string, track: Resolv
   );
 }
 
-export function playlistCard(language: LanguageCode, trackCount: number, isMix: boolean): ContainerBuilder {
+export function playlistCard(
+  language: LanguageCode,
+  { trackCount, leftOut }: Pick<EnqueueResult, "trackCount" | "leftOut">,
+  isMix: boolean
+): ContainerBuilder {
   const text = getMessages(language);
-  return textCard(text.playlistAdded(trackCount) + (isMix ? `\n-# ${text.playlistMixNote}` : ""));
+  const notes = [...(leftOut > 0 ? [text.queueLeftOut(leftOut)] : []), ...(isMix ? [text.playlistMixNote] : [])];
+  return textCard([text.playlistAdded(trackCount), ...notes.map((note) => `-# ${note}`)].join("\n"));
 }
 
 export function helpCard(language: LanguageCode, prefix: string): ContainerBuilder {

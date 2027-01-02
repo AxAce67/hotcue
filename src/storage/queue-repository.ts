@@ -31,8 +31,8 @@ export class QueueRepository {
     `);
     this.insertTrack = db.prepare(`
       INSERT INTO guild_queue_tracks (
-        guild_id, position, is_current, track_id, title, url, duration_ms, artwork_url, requested_by, source, encoded_track, author
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'youtube', ?, ?)
+        guild_id, position, is_current, track_id, title, url, duration_ms, artwork_url, requested_by, source, encoded_track, author, start_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'youtube', ?, ?, ?)
     `);
     this.deleteState = db.prepare(`DELETE FROM guild_queue_state WHERE guild_id = ?`);
     this.deleteTracks = db.prepare(`DELETE FROM guild_queue_tracks WHERE guild_id = ?`);
@@ -114,7 +114,8 @@ export class QueueRepository {
       track.artworkUrl ?? null,
       track.requestedBy,
       track.encodedTrack ?? "",
-      track.author ?? null
+      track.author ?? null,
+      Math.round(track.startAtMs ?? 0)
     );
   }
 }
@@ -128,7 +129,8 @@ function mapTrack(row: Record<string, unknown>): QueueTrack {
     durationMs: Number(row.duration_ms),
     artworkUrl: toText(row.artwork_url) ?? undefined,
     requestedBy: String(row.requested_by),
-    encodedTrack: toText(row.encoded_track) ?? undefined
+    encodedTrack: toText(row.encoded_track) ?? undefined,
+    startAtMs: Number(row.start_at_ms) || undefined
   };
 }
 

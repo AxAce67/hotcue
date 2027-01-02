@@ -104,14 +104,15 @@ export class TrackListViewer {
 
     await interaction.deferUpdate();
     const target = { guildId, voiceChannelId, textChannelId: interaction.channelId, shardId: interaction.guild.shardId };
-    const { track, startedPlayback } = await this.music.enqueueTracks(target, tracks, session.ownerId);
+    const { track, trackCount, leftOut, startedPlayback } = await this.music.enqueueTracks(target, tracks, session.ownerId);
     session.selectedUrl = null;
     const language = this.settings.getLanguage(guildId);
     const text = getMessages(language);
     if (action !== "play") {
       // Nothing is left to choose, so the list makes room for the panel.
       this.sessions.delete(interaction.message.id);
-      const notice = toMessage(textCard(text.favoritesQueued(tracks.length)));
+      const lines = [text.favoritesQueued(trackCount), ...(leftOut > 0 ? [`-# ${text.queueLeftOut(leftOut)}`] : [])];
+      const notice = toMessage(textCard(lines.join("\n")));
       deleteReplyLater(interaction, await interaction.editReply(notice));
       await this.panel.moveToBottom(guildId, interaction.channel);
       return;

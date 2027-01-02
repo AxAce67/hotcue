@@ -2,6 +2,7 @@ import {
   ActionRowBuilder,
   ButtonStyle,
   ContainerBuilder,
+  PermissionFlagsBits,
   SectionBuilder,
   StringSelectMenuBuilder,
   TextDisplayBuilder,
@@ -10,18 +11,23 @@ import {
 import type pino from "pino";
 import type { CommandContext } from "../commands/context.js";
 import { MusicBotError } from "../errors.js";
-import { getMessages } from "../i18n/messages.js";
+import { getMessages, type Messages } from "../i18n/messages.js";
 import type { MusicService } from "../queue/music-service.js";
+import { SLEEP_CHOICES } from "../queue/sleep-timers.js";
 import type { FavoritesRepository } from "../storage/favorites-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
-import type { RepeatMode } from "../types/music.js";
+import { EFFECT_NAMES } from "../types/music.js";
 import { makeButton } from "./buttons.js";
 import { COLORS, textCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
 import { deleteReplyLater, replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 
 const VOLUME_STEP = 10;
-const REPEAT_MODES: RepeatMode[] = ["off", "track", "queue"];
+const REPEAT_MODES = ["off", "track", "queue"] as const;
+/** These work without being in the voice channel. */
+const SERVER_ACTIONS = new Set(["server", "language", "voteskip"]);
+
+type Tab = "playback" | "server";
 
 /** Settings belong to the server, so the message needs no session and never expires. */
 export class SettingsView {
@@ -34,7 +40,7 @@ export class SettingsView {
   ) {}
 
   async show(context: CommandContext): Promise<void> {
-    await context.respond(this.render(context.guildId));
+    await context.respond(this.render(context.guildId, "playback"));
   }
 
   /** Returns false when the interaction belongs to something else. */
@@ -60,25 +66,50 @@ export class SettingsView {
       await this.erase(interaction, guildId);
       return true;
     }
-    if (action !== "language") {
+    const tab: Tab = SERVER_ACTIONS.has(action ?? "") ? "server" : "playback";
+    if (action === "voteskip" && !interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
+      throw new MusicBotError("MANAGE_GUILD_REQUIRED");
+    }
+    if (tab === "playback" && action !== "playback") {
       this.music.requireVoiceAccess(guildId, interaction.member.voice.channelId);
     }
 
     await interaction.deferUpdate();
-    if (interaction.isStringSelectMenu()) {
-      const mode = REPEAT_MODES.find((known) => known === interaction.values[0]) ?? "off";
-      await this.music.setRepeat(guildId, () => mode);
-    } else if (action === "quieter" || action === "louder") {
-      const volume = this.settings.getVolume(guildId) + (action === "louder" ? VOLUME_STEP : -VOLUME_STEP);
-      await this.music.setVolume(guildId, Math.min(100, Math.max(0, volume)));
-    } else if (action === "autoplay") {
-      this.music.setAutoplay(guildId, !this.settings.hasAutoplay(guildId));
-    } else if (action === "language") {
-      this.settings.setLanguage(guildId, this.settings.getLanguage(guildId) === "ja" ? "en" : "ja");
-    }
-    await interaction.editReply(toMessage(this.render(guildId)));
+    const value = interaction.isStringSelectMenu() ? interaction.values[0] : undefined;
+    await this.change(guildId, `<@${interaction.user.id}>`, action, value);
+    await interaction.editReply(toMessage(this.render(guildId, tab)));
     await this.panel.refresh(guildId);
     return true;
+  }
+
+  private async change(guildId: string, user: string, action?: string, value?: string): Promise<void> {
+    const text = getMessages(this.settings.getLanguage(guildId));
+    const note = (what: string) => this.panel.noteAction(guildId, what);
+
+    if (action === "quieter" || action === "louder") {
+      const wanted = this.settings.getVolume(guildId) + (action === "louder" ? VOLUME_STEP : -VOLUME_STEP);
+      note(text.did.volume(user, await this.music.setVolume(guildId, wanted)));
+    } else if (action === "repeat") {
+      const mode = REPEAT_MODES.find((known) => known === value) ?? "off";
+      await this.music.setRepeat(guildId, () => mode);
+      note(text.did.repeat[mode](user));
+    } else if (action === "effect") {
+      const effect = EFFECT_NAMES.find((known) => known === value) ?? "off";
+      await this.music.setEffect(guildId, effect);
+      note(text.did.effect(user, text.settingsEffects[effect]));
+    } else if (action === "sleep") {
+      const choice = SLEEP_CHOICES.find((known) => known === value) ?? "off";
+      this.music.setSleepTimer(guildId, choice);
+      note(choice === "off" ? text.did.sleepCleared(user) : text.did.sleepSet(user));
+    } else if (action === "autoplay") {
+      const enabled = !this.settings.hasAutoplay(guildId);
+      this.music.setAutoplay(guildId, enabled);
+      note(text.did.autoplay(user, enabled));
+    } else if (action === "language") {
+      this.settings.setLanguage(guildId, this.settings.getLanguage(guildId) === "ja" ? "en" : "ja");
+    } else if (action === "voteskip") {
+      this.settings.setVoteSkip(guildId, !this.settings.hasVoteSkip(guildId));
+    }
   }
 
   /** The message is private, so whoever presses the button is the person whose data goes. */
@@ -103,25 +134,35 @@ export class SettingsView {
     );
   }
 
-  private render(guildId: string): ContainerBuilder {
+  private render(guildId: string, tab: Tab): ContainerBuilder {
     const text = getMessages(this.settings.getLanguage(guildId));
-    const volume = this.settings.getVolume(guildId);
-    const autoplay = this.settings.hasAutoplay(guildId);
-    const { repeatMode } = this.music.getQueue(guildId);
-    const id = (action: string) => `settings:${action}:${guildId}`;
-    const describe = (content: string) => new TextDisplayBuilder().setContent(content);
-
-    const repeatMenu = new StringSelectMenuBuilder().setCustomId(id("repeat")).addOptions(
-      REPEAT_MODES.map((mode) => ({
-        label: text.settingsRepeatModes[mode],
-        value: mode,
-        default: mode === repeatMode
-      }))
+    const tabs = (["playback", "server"] as const).map((name) =>
+      makeButton(`settings:${name}:${guildId}`, {
+        label: text.settingsTabs[name],
+        style: name === tab ? ButtonStyle.Primary : ButtonStyle.Secondary
+      })
     );
-
-    return new ContainerBuilder()
+    const card = new ContainerBuilder()
       .setAccentColor(COLORS.brand)
       .addTextDisplayComponents(describe(`## ${text.settingsTitle}\n-# ${text.settingsHint}`))
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          ...tabs,
+          makeButton(`settings:close:${guildId}`, { label: text.close })
+        )
+      );
+    if (tab === "playback") {
+      this.addPlayback(card, guildId, text);
+    } else {
+      this.addServer(card, guildId, text);
+    }
+    return card;
+  }
+
+  private addPlayback(card: ContainerBuilder, guildId: string, text: Messages): void {
+    const volume = this.settings.getVolume(guildId);
+    const id = (action: string) => `settings:${action}:${guildId}`;
+    card
       .addTextDisplayComponents(describe(`**${text.settingsVolume}**  ${volume}%`))
       .addActionRowComponents(
         new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -130,29 +171,54 @@ export class SettingsView {
         )
       )
       .addTextDisplayComponents(describe(`**${text.settingsRepeat}**`))
-      .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(repeatMenu))
-      .addSectionComponents(
-        new SectionBuilder()
-          .addTextDisplayComponents(describe(`**${text.settingsAutoplay}**\n${text.settingsAutoplayHint}`))
-          .setButtonAccessory(
-            makeButton(id("autoplay"), {
-              label: autoplay ? text.on : text.off,
-              style: autoplay ? ButtonStyle.Success : ButtonStyle.Secondary
-            })
-          )
-      )
-      .addSectionComponents(
-        new SectionBuilder()
-          .addTextDisplayComponents(describe(`**${text.settingsLanguage}**\n${text.languageName}`))
-          .setButtonAccessory(makeButton(id("language"), { label: text.otherLanguage }))
-      )
-      .addSectionComponents(
-        new SectionBuilder()
-          .addTextDisplayComponents(describe(`**${text.dataTitle}**\n${text.dataHint}`))
-          .setButtonAccessory(makeButton(id("data"), { label: text.dataErase }))
-      )
       .addActionRowComponents(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(makeButton(id("close"), { label: text.close }))
+        menu(id("repeat"), REPEAT_MODES, text.settingsRepeatModes, this.music.getQueue(guildId).repeatMode)
+      )
+      .addTextDisplayComponents(describe(`**${text.settingsEffect}**`))
+      .addActionRowComponents(menu(id("effect"), EFFECT_NAMES, text.settingsEffects, this.settings.getEffect(guildId)))
+      .addTextDisplayComponents(describe(`**${text.settingsSleep}**`))
+      .addActionRowComponents(
+        menu(id("sleep"), SLEEP_CHOICES, text.settingsSleepChoices, this.music.getSleepTimer(guildId)?.choice ?? "off")
+      )
+      .addSectionComponents(
+        toggle(id("autoplay"), text.settingsAutoplay, text.settingsAutoplayHint, this.settings.hasAutoplay(guildId), text)
       );
   }
+
+  private addServer(card: ContainerBuilder, guildId: string, text: Messages): void {
+    const id = (action: string) => `settings:${action}:${guildId}`;
+    card
+      .addSectionComponents(
+        toggle(id("voteskip"), text.settingsVoteSkip, text.settingsVoteSkipHint, this.settings.hasVoteSkip(guildId), text)
+      )
+      .addSectionComponents(
+        section(text.settingsLanguage, text.languageName, makeButton(id("language"), { label: text.otherLanguage }))
+      )
+      .addSectionComponents(section(text.dataTitle, text.dataHint, makeButton(id("data"), { label: text.dataErase })));
+  }
+}
+
+function describe(content: string): TextDisplayBuilder {
+  return new TextDisplayBuilder().setContent(content);
+}
+
+function section(title: string, hint: string, button: ButtonBuilder): SectionBuilder {
+  return new SectionBuilder().addTextDisplayComponents(describe(`**${title}**\n${hint}`)).setButtonAccessory(button);
+}
+
+function toggle(customId: string, title: string, hint: string, isOn: boolean, text: Messages): SectionBuilder {
+  const style = isOn ? ButtonStyle.Success : ButtonStyle.Secondary;
+  return section(title, hint, makeButton(customId, { label: isOn ? text.on : text.off, style }));
+}
+
+function menu<T extends string>(
+  customId: string,
+  values: readonly T[],
+  labels: Record<T, string>,
+  selected: T
+): ActionRowBuilder<StringSelectMenuBuilder> {
+  const options = values.map((value) => ({ label: labels[value], value, default: value === selected }));
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+    new StringSelectMenuBuilder().setCustomId(customId).addOptions(options)
+  );
 }

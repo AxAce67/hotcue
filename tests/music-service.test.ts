@@ -120,7 +120,7 @@ describe("moving through the queue", () => {
     const { add, player, titles } = createHarness();
     await add("a");
     await add("b");
-    player.emit("trackEnd", "guild-1");
+    player.emit("trackEnd", "guild-1", 120_000);
     await settle();
     expect(titles()).toEqual(["b"]);
   });
@@ -128,13 +128,13 @@ describe("moving through the queue", () => {
   it("still advances after the queue ran empty once", async () => {
     const { add, player, titles } = createHarness();
     await add("a");
-    player.emit("trackEnd", "guild-1");
+    player.emit("trackEnd", "guild-1", 120_000);
     await settle();
     expect(titles()).toEqual([null]);
 
     await add("b");
     await add("c");
-    player.emit("trackEnd", "guild-1");
+    player.emit("trackEnd", "guild-1", 120_000);
     await settle();
     expect(titles()).toEqual(["c"]);
   });
@@ -145,7 +145,7 @@ describe("moving through the queue", () => {
     await add("b");
     await add("c");
     const skipping = service.skip("guild-1");
-    player.emit("trackEnd", "guild-1");
+    player.emit("trackEnd", "guild-1", 120_000);
     await skipping;
     await settle();
     expect(titles()).toEqual(["b", "c"]);
@@ -156,7 +156,7 @@ describe("moving through the queue", () => {
     await add("a");
     await add("b");
     await service.cycleRepeat("guild-1");
-    player.emit("trackEnd", "guild-1");
+    player.emit("trackEnd", "guild-1", 120_000);
     await settle();
     expect(player.played).toEqual(["a", "a"]);
 
@@ -173,12 +173,12 @@ describe("moving through the queue", () => {
     await add("a");
     await add("b");
 
-    player.emit("trackFailed", "guild-1");
+    player.emit("trackFailed", "guild-1", 0);
     await vi.advanceTimersByTimeAsync(1600);
     expect(player.played).toEqual(["a", "a"]);
     expect(unplayable).not.toHaveBeenCalled();
 
-    player.emit("trackFailed", "guild-1");
+    player.emit("trackFailed", "guild-1", 0);
     await vi.advanceTimersByTimeAsync(1600);
     expect(titles()).toEqual(["b"]);
     expect(unplayable).toHaveBeenCalledExactlyOnceWith("Track a");
@@ -189,7 +189,7 @@ describe("moving through the queue", () => {
     const ended = vi.fn();
     service.on("queueEnded", ended);
     await add("a");
-    player.emit("trackEnd", "guild-1");
+    player.emit("trackEnd", "guild-1", 120_000);
     await settle();
     expect(ended).toHaveBeenCalledOnce();
   });
@@ -237,7 +237,7 @@ describe("going back and repeating the queue", () => {
     await service.cycleRepeat("guild-1");
     await service.cycleRepeat("guild-1");
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      player.emit("trackFailed", "guild-1");
+      player.emit("trackFailed", "guild-1", 0);
       await vi.advanceTimersByTimeAsync(1600);
     }
     expect(titles()).toEqual(["b"]);
@@ -332,7 +332,7 @@ describe("leaving", () => {
     const { add, player, titles } = createHarness();
     await add("a");
     player.connected = false;
-    player.emit("voiceDisconnected", "guild-1");
+    player.emit("voiceDisconnected", "guild-1", 0);
     await settle();
     expect(titles()).toEqual([null, "a"]);
   });

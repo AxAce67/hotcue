@@ -121,6 +121,10 @@ async function main(): Promise<void> {
     void sendStatus(client, music.getQueue(guildId).textChannelId, text, logger);
   });
   music.on("disconnected", (guildId) => void panel.refresh(guildId));
+  music.on("undoExpired", (guildId) => void panel.refresh(guildId));
+  music.on("fellAsleep", (guildId) => {
+    void panel.showNote(guildId, getMessages(settings.getLanguage(guildId)).autoLeftSleep);
+  });
 
   const health = new HealthMonitor(
     { lavalink: () => lavalink.isReady(), ...(resolver && { resolver: () => resolver.isHealthy() }) },

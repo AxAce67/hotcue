@@ -15,12 +15,15 @@ import { toggleFavorite } from "../ui/track-lists.js";
 import { formatDuration, parsePosition } from "../utils/format.js";
 import { getVideoId, isMixUrl, isPlaylistUrl, isYoutubeUrl, parseUrl } from "../utils/youtube-url.js";
 import type { CommandContext } from "./context.js";
-import type { CommandName } from "./definitions.js";
+import type { CommandName, PanelOnlyAction } from "./definitions.js";
 
 type Command = (context: CommandContext, argument: string) => Promise<void>;
+type Did = Messages["did"];
+
+const SEEK_STEP_MS = 10_000;
 
 export class CommandHandler {
-  private readonly commands: Record<CommandName, Command> = {
+  private readonly commands: Record<CommandName | PanelOnlyAction, Command> = {
     help: (context) => this.help(context),
     stats: (context) => this.showStats(context),
     join: (context) => this.join(context),
@@ -42,7 +45,10 @@ export class CommandHandler {
     history: (context) => this.historyViewer.show(context),
     autoplay: (context) => this.autoplay(context),
     settings: (context) => this.settingsView.show(context),
-    leave: (context) => this.leave(context)
+    leave: (context) => this.leave(context),
+    rewind: (context) => this.seekBy(context, -SEEK_STEP_MS),
+    forward: (context) => this.seekBy(context, SEEK_STEP_MS),
+    undo: (context) => this.undo(context)
   };
 
   constructor(
@@ -60,7 +66,7 @@ export class CommandHandler {
     private readonly prefix: string
   ) {}
 
-  async run(name: CommandName, context: CommandContext, argument = ""): Promise<void> {
+  async run(name: CommandName | PanelOnlyAction, context: CommandContext, argument = ""): Promise<void> {
     await this.commands[name](context, argument.trim());
   }
 
@@ -122,10 +128,10 @@ export class CommandHandler {
     }
 
     const target = this.requireVoice(context);
-    const { trackCount } = await this.music.enqueuePlaylist(target, url, context.userId, position);
+    const result = await this.music.enqueuePlaylist(target, url, context.userId, position);
     await this.panel.moveToBottom(context.guildId, context.channel);
     const language = this.settings.getLanguage(context.guildId);
-    await context.respond(playlistCard(language, trackCount, isMixUrl(url)), { notice: true });
+    await context.respond(playlistCard(language, result, isMixUrl(url)), { notice: true });
   }
 
   private async pause(context: CommandContext): Promise<void> {
@@ -137,24 +143,32 @@ export class CommandHandler {
         throw new MusicBotError("RESUME_VOICE_REQUIRED");
       }
       await this.music.resumeFromQueue(this.requireVoice(context));
-      await this.updatePanel(context, text.resumed);
+      await this.updatePanel(context, text.resumed, (did, user) => did.resumed(user));
       return;
     }
 
     this.requireVoice(context);
     const state = await this.music.togglePause(context.guildId);
-    await this.updatePanel(context, state.isPaused ? text.paused : text.resumed);
+    await this.updatePanel(context, state.isPaused ? text.paused : text.resumed, (did, user) =>
+      state.isPaused ? did.paused(user) : did.resumed(user)
+    );
   }
 
   private async skip(context: CommandContext): Promise<void> {
     this.requireVoice(context);
-    await this.music.skip(context.guildId);
-    await this.updatePanel(context, this.text(context).trackSkipped);
+    const { guildId, userId, listenerIds } = context;
+    const vote = await this.music.voteSkip(guildId, userId, listenerIds);
+    if (vote) {
+      const { votes, needed } = vote;
+      await this.updatePanel(context, this.text(context).skipVoted(votes, needed), (did, user) => did.voted(user, votes, needed));
+      return;
+    }
+    await this.updatePanel(context, this.text(context).trackSkipped, (did, user) => did.skipped(user));
   }
 
   private async previous(context: CommandContext): Promise<void> {
     await this.music.previous(this.requireVoice(context));
-    await this.updatePanel(context, this.text(context).previousTrack);
+    await this.updatePanel(context, this.text(context).previousTrack, (did, user) => did.wentBack(user));
   }
 
   private async seek(context: CommandContext, input: string): Promise<void> {
@@ -164,7 +178,17 @@ export class CommandHandler {
     }
     this.requireVoice(context);
     await this.music.seek(context.guildId, position);
-    await this.updatePanel(context, this.text(context).seeked(formatDuration(position)));
+    await this.showSeeked(context, position);
+  }
+
+  private async seekBy(context: CommandContext, offsetMs: number): Promise<void> {
+    this.requireVoice(context);
+    await this.showSeeked(context, await this.music.seekBy(context.guildId, offsetMs));
+  }
+
+  private async showSeeked(context: CommandContext, positionMs: number): Promise<void> {
+    const position = formatDuration(positionMs);
+    await this.updatePanel(context, this.text(context).seeked(position), (did, user) => did.seeked(user, position));
   }
 
   private async volume(context: CommandContext, input: string): Promise<void> {
@@ -173,33 +197,44 @@ export class CommandHandler {
     }
     this.requireVoice(context);
     const volume = await this.music.setVolume(context.guildId, Number.parseInt(input, 10));
-    await this.updatePanel(context, this.text(context).volumeSet(volume));
+    await this.updatePanel(context, this.text(context).volumeSet(volume), (did, user) => did.volume(user, volume));
   }
 
   private async repeat(context: CommandContext): Promise<void> {
     this.requireVoice(context);
     const { repeatMode } = await this.music.cycleRepeat(context.guildId);
-    await this.updatePanel(context, this.text(context).repeatSet[repeatMode]);
+    await this.updatePanel(context, this.text(context).repeatSet[repeatMode], (did, user) => did.repeat[repeatMode](user));
   }
 
   private async shuffle(context: CommandContext): Promise<void> {
     this.requireVoice(context);
     const text = this.text(context);
     const { upcomingTracks } = await this.music.shuffle(context.guildId);
-    await this.updatePanel(context, upcomingTracks.length > 1 ? text.shuffled : text.shuffleInsufficient);
+    if (upcomingTracks.length > 1) {
+      await this.updatePanel(context, text.shuffled, (did, user) => did.shuffled(user));
+    } else {
+      await this.updatePanel(context, text.shuffleInsufficient);
+    }
   }
 
   private async autoplay(context: CommandContext): Promise<void> {
     this.requireVoice(context);
     const enabled = !this.settings.hasAutoplay(context.guildId);
     this.music.setAutoplay(context.guildId, enabled);
-    await this.updatePanel(context, this.text(context).autoplaySet[enabled ? "on" : "off"]);
+    await this.updatePanel(context, this.text(context).autoplaySet[enabled ? "on" : "off"], (did, user) =>
+      did.autoplay(user, enabled)
+    );
   }
 
   private async stop(context: CommandContext): Promise<void> {
     this.requireVoice(context);
     await this.music.stop(context.guildId);
-    await this.updatePanel(context, this.text(context).stopped);
+    await this.updatePanel(context, this.text(context).stopped, (did, user) => did.stopped(user));
+  }
+
+  private async undo(context: CommandContext): Promise<void> {
+    await this.music.undoStop(this.requireVoice(context));
+    await this.updatePanel(context, this.text(context).undone, (did, user) => did.undid(user));
   }
 
   /** Everyone has their own list, so this needs no access to the voice channel. */
@@ -220,6 +255,7 @@ export class CommandHandler {
     this.requireVoice(context);
     await this.panel.remove(context.guildId);
     await this.music.leave(context.guildId);
+    this.noteAction(context, (did, user) => did.left(user));
     await this.panel.moveToBottom(context.guildId, context.channel);
     if (context.source !== "button") {
       await this.notify(context, this.text(context).leftVoice);
@@ -236,8 +272,19 @@ export class CommandHandler {
     await this.notify(context, text.languageSet(text.languageName));
   }
 
+  private noteAction(context: CommandContext, describe: (did: Did, user: string) => string): void {
+    this.panel.noteAction(context.guildId, describe(this.text(context).did, `<@${context.userId}>`));
+  }
+
   /** A button press shows its result in the panel itself. A command also gets an answer. */
-  private async updatePanel(context: CommandContext, message: string): Promise<void> {
+  private async updatePanel(
+    context: CommandContext,
+    message: string,
+    describe?: (did: Did, user: string) => string
+  ): Promise<void> {
+    if (describe) {
+      this.noteAction(context, describe);
+    }
     if (context.source === "button") {
       await this.panel.refresh(context.guildId);
       return;

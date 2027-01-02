@@ -13,7 +13,13 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 
 - Search by title, or play from a URL or playlist
 - Add a track from the control panel, without any command
-- Panel buttons for pause, skip, previous, stop, favorites and settings
+- Panel buttons for pause, skip, 10 seconds back and forward, repeat, shuffle, stop, favorites and settings
+- The panel shows who did what
+- Stopped by mistake? Undo brings the queue back within 10 minutes, where it left off
+- Sound effects: more bass, nightcore, slow
+- A sleep timer: 15 minutes to 2 hours, or after the current track
+- Vote to skip (off at first; more than half of the listeners have to agree)
+- Links with a time, such as `?t=90`, start there
 - Autoplay: similar tracks follow when the queue runs out (off at first)
 - A history of what the server played lately (100 tracks, up to 30 days, without who asked for them)
 - Suggestions while you type a title
@@ -21,7 +27,7 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 - View and reorder the queue, and remove tracks
 - Tells the owner of the bot in a direct message when something stays broken
 - Japanese or English, per server
-- The queue survives a restart
+- The queue survives a restart (up to 500 tracks per server)
 - Leaves after 3 minutes when nobody is there, or 10 minutes after the music ends
 
 ## Commands
@@ -43,7 +49,7 @@ All of them work as slash commands and with the `!` prefix.
 | `/favorites` | Your favorites, to play one, all, or all shuffled |
 | `/history` | Recent tracks. Play them again or save them |
 | `/autoplay` | Turn autoplay on or off |
-| `/settings` | Volume, repeat, autoplay and language in one place |
+| `/settings` | Volume, repeat, sound effects, sleep timer, autoplay, vote to skip and language |
 | `/queue` | View or reorder the queue, remove tracks |
 | `/join` `/leave` | Join or leave the voice channel |
 | `/lang <ja or en>` | Change the display language |

@@ -1,4 +1,6 @@
 export type RepeatMode = "off" | "track" | "queue";
+export const EFFECT_NAMES = ["off", "bass", "nightcore", "slow"] as const;
+export type Effect = (typeof EFFECT_NAMES)[number];
 export type LanguageCode = "ja" | "en";
 
 export interface ResolvedTrack {
@@ -12,6 +14,8 @@ export interface ResolvedTrack {
   encodedTrack?: string;
   /** A short-lived stream URL from the resolver. It is never written to the database. */
   playbackIdentifier?: string;
+  /** Where to start, if not at the beginning. */
+  startAtMs?: number;
 }
 
 /** Stands in for people who had their data deleted. */

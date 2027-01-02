@@ -12,11 +12,15 @@ import { KeyedLock } from "../utils/keyed-lock.js";
 import { buildControlPanel } from "./control-panel.js";
 import { toMessage } from "./reply.js";
 
+/** While music plays, what somebody did is only news for a while. */
+const ACTION_SHOWN_MS = 60_000;
+
 /** Keeps one control panel message per server. Trouble with the panel never stops the music. */
 export class ControlPanelService {
   private readonly lock = new KeyedLock();
   private readonly lastContent = new Map<string, string>();
   private readonly notes = new Map<string, string>();
+  private readonly lastActions = new Map<string, { text: string; at: number }>();
   private refreshTimer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -30,9 +34,15 @@ export class ControlPanelService {
     await this.run(guildId, () => this.update(guildId));
   }
 
+  /** Lets everyone see in the panel who did what. It appears with the next update. */
+  noteAction(guildId: string, text: string): void {
+    this.lastActions.set(guildId, { text, at: Date.now() });
+  }
+
   /** Shows a sentence in the panel until the bot joins a voice channel again. */
   async showNote(guildId: string, note: string): Promise<void> {
     this.notes.set(guildId, note);
+    this.lastActions.delete(guildId);
     await this.moveToBottom(guildId);
   }
 
@@ -134,14 +144,22 @@ export class ControlPanelService {
     if (isConnected) {
       this.notes.delete(guildId);
     }
+    const state = this.music.getQueue(guildId);
+    const isPlaying = state.currentTrack !== null && !state.isPaused;
+    const lastAction = this.lastActions.get(guildId);
     const view = {
-      state: this.music.getQueue(guildId),
+      state,
       positionMs: this.music.getPlaybackPosition(guildId),
       volume: this.settings.getVolume(guildId),
       hasPrevious: this.music.hasPrevious(guildId),
       isConnected,
       autoplay: this.settings.hasAutoplay(guildId),
-      note: this.notes.get(guildId)
+      effect: this.settings.getEffect(guildId),
+      sleep: this.music.getSleepTimer(guildId),
+      skipVote: this.music.getSkipVote(guildId),
+      canUndo: this.music.canUndo(guildId),
+      note: this.notes.get(guildId),
+      lastAction: lastAction && (!isPlaying || Date.now() - lastAction.at < ACTION_SHOWN_MS) ? lastAction.text : undefined
     };
     return toMessage(buildControlPanel(view, this.settings.getLanguage(guildId)));
   }

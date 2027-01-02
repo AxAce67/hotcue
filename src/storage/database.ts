@@ -91,6 +91,9 @@ export function createDatabase(databaseUrl: string): DatabaseSync {
   addColumn(db, "guild_settings", "autoplay", "INTEGER NOT NULL DEFAULT 0");
   addColumn(db, "guild_queue_tracks", "artwork_url", "TEXT");
   addColumn(db, "guild_queue_tracks", "author", "TEXT");
+  addColumn(db, "guild_queue_tracks", "start_at_ms", "INTEGER NOT NULL DEFAULT 0");
+  addColumn(db, "guild_settings", "effect", "TEXT NOT NULL DEFAULT 'off'");
+  addColumn(db, "guild_settings", "vote_skip", "INTEGER NOT NULL DEFAULT 0");
 
   return db;
 }

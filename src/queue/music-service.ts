@@ -6,19 +6,27 @@ import type { HistoryRepository } from "../storage/history-repository.js";
 import type { QueueRepository } from "../storage/queue-repository.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
 import type { StatsRepository } from "../storage/stats-repository.js";
-import { UNNAMED_REQUESTER, type GuildQueueState, type QueueTrack, type RepeatMode, type ResolvedTrack } from "../types/music.js";
+import { UNNAMED_REQUESTER, type Effect, type GuildQueueState, type QueueTrack, type RepeatMode, type ResolvedTrack } from "../types/music.js";
 import { KeyedLock } from "../utils/keyed-lock.js";
-import { Autoplay } from "./autoplay.js";
-import { PlaylistLoads, type PlaylistLoad } from "./playlist-loads.js";
-import type { TrackResolver } from "./track-resolver.js";
 import { shuffleInPlace } from "../utils/shuffle.js";
+import { getStartTime } from "../utils/youtube-url.js";
+import { Autoplay } from "./autoplay.js";
+import { PlaybackAttempts } from "./playback-attempts.js";
+import { PlayedTracks } from "./played-tracks.js";
+import { PlaylistLoads, type PlaylistLoad } from "./playlist-loads.js";
+import { RemovedQueues } from "./removed-queues.js";
+import { SkipVotes, type SkipVote } from "./skip-votes.js";
+import { SleepTimers, type SleepChoice, type SleepTimer } from "./sleep-timers.js";
+import type { TrackResolver } from "./track-resolver.js";
 
+/** Upcoming tracks per server. */
+export const MAX_QUEUED = 500;
 const PREFETCH_COUNT = 3;
 const FIRST_PLAYLIST_PAGE = 25;
 const NEXT_PLAYLIST_PAGE = 50;
-const FAILURE_RETRY_DELAY_MS = 1500;
-const MAX_HISTORY = 50;
 const AUTOPLAY_ATTEMPTS = 3;
+/** A track that ends this much too early was cut off. */
+const CUT_OFF_MS = 10_000;
 const NEXT_REPEAT_MODE = { off: "track", track: "queue", queue: "off" } as const;
 
 export interface JoinContext {
@@ -32,7 +40,10 @@ export type QueuePosition = "next" | "end";
 
 export interface EnqueueResult {
   track: QueueTrack;
+  /** How many tracks are in the queue now, or will be when the playlist has loaded. */
   trackCount: number;
+  /** How many did not fit. */
+  leftOut: number;
   startedPlayback: boolean;
 }
 
@@ -42,18 +53,21 @@ interface MusicServiceEvents {
   trackUnplayable: [guildId: string, track: QueueTrack];
   trackFinished: [guildId: string];
   disconnected: [guildId: string];
+  fellAsleep: [guildId: string];
+  undoExpired: [guildId: string];
 }
 
 export class MusicService extends EventEmitter<MusicServiceEvents> {
   private readonly lock = new KeyedLock();
   private readonly playlistLoads = new PlaylistLoads();
-  private readonly failureTimers = new Map<string, NodeJS.Timeout>();
-  private readonly retriedTracks = new Map<string, string>();
+  private readonly attempts = new PlaybackAttempts();
+  private readonly played = new PlayedTracks();
+  private readonly skipVotes = new SkipVotes();
+  private readonly removed = new RemovedQueues((guildId) => this.emit("undoExpired", guildId));
+  private readonly sleepTimers = new SleepTimers((guildId) =>
+    this.runInBackground(guildId, "stop at the chosen time", () => this.fallAsleep(guildId))
+  );
   private readonly autoplay: Autoplay;
-  /** Played tracks, newest last. Only kept while the bot runs. */
-  private readonly history = new Map<string, QueueTrack[]>();
-  /** Changes with every start and stop, so that late events of an older track can be told apart. */
-  private readonly playbackIds = new Map<string, number>();
 
   constructor(
     private readonly queues: QueueRepository,
@@ -66,9 +80,9 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   ) {
     super();
     this.autoplay = new Autoplay(tracks, logger);
-    player.on("trackEnd", (guildId) => this.onTrackEnd(guildId));
-    player.on("trackFailed", (guildId) => this.onTrackFailed(guildId));
-    player.on("voiceDisconnected", (guildId) => this.onVoiceDisconnected(guildId));
+    player.on("trackEnd", (guildId, positionMs) => this.onTrackEnd(guildId, positionMs));
+    player.on("trackFailed", (guildId, positionMs) => this.onTrackFailed(guildId, positionMs));
+    player.on("voiceDisconnected", (guildId, positionMs) => this.onVoiceDisconnected(guildId, positionMs));
     player.on("voiceMoved", (guildId, voiceChannelId) => {
       this.runInBackground(guildId, "follow the voice channel", async () => {
         this.queues.save({ ...this.queues.load(guildId), voiceChannelId });
@@ -95,9 +109,8 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   /** Keeps the tracks that somebody asked for, but not who it was. Returns the servers where this changed something. */
   async forgetRequester(userId: string): Promise<string[]> {
     const forget = (track: QueueTrack) => (track.requestedBy === userId ? { ...track, requestedBy: UNNAMED_REQUESTER } : track);
-    for (const [guildId, played] of this.history) {
-      this.history.set(guildId, played.map(forget));
-    }
+    this.played.replaceAll(forget);
+    this.removed.replaceAll(forget);
     const changed = this.queues.listGuildIdsWithRequester(userId);
     await Promise.all(
       changed.map((guildId) =>
@@ -152,7 +165,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     if (!track) {
       throw new MusicBotError("TRACK_NOT_FOUND", url);
     }
-    return this.enqueue(context, [track], requestedBy, position);
+    return this.enqueue(context, [{ ...track, startAtMs: getStartTime(url) }], requestedBy, position);
   }
 
   async enqueueTrack(
@@ -183,18 +196,25 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       throw new MusicBotError("PLAYLIST_NOT_FOUND", url);
     }
 
-    const result = await this.enqueue(context, page.tracks, requestedBy, position, (load) => {
-      if (page.nextOffset !== undefined) {
-        void this.loadPlaylistRest(context.guildId, load, url, requestedBy, page.nextOffset);
+    return this.enqueue(context, page.tracks, requestedBy, position, {
+      totalCount: page.totalCount,
+      onQueued: (load) => {
+        if (page.nextOffset !== undefined) {
+          void this.loadPlaylistRest(context.guildId, load, url, requestedBy, page.nextOffset);
+        }
+        return page.nextOffset !== undefined;
       }
-      return page.nextOffset !== undefined;
     });
-    return { ...result, trackCount: page.totalCount };
   }
 
   async skip(guildId: string): Promise<void> {
+    // When two people press at the same moment, only one track goes.
+    const playbackId = this.attempts.current(guildId);
     await this.lock.run(guildId, async () => {
       const state = this.getQueue(guildId);
+      if (state.currentTrack && this.attempts.current(guildId) !== playbackId) {
+        return;
+      }
       if (!state.currentTrack) {
         throw new MusicBotError("QUEUE_EMPTY");
       }
@@ -205,17 +225,34 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     });
   }
 
+  /** Skips, or adds a vote where the server wants that. Returns the vote while it is not decided. */
+  async voteSkip(guildId: string, userId: string, listenerIds: string[]): Promise<SkipVote | null> {
+    const { currentTrack } = this.getQueue(guildId);
+    if (currentTrack && this.settings.hasVoteSkip(guildId) && currentTrack.requestedBy !== userId) {
+      const vote = this.skipVotes.add(guildId, this.attempts.current(guildId), userId, listenerIds);
+      if (vote.votes < vote.needed) {
+        return vote;
+      }
+    }
+    await this.skip(guildId);
+    return null;
+  }
+
+  getSkipVote(guildId: string): SkipVote | null {
+    return this.settings.hasVoteSkip(guildId) ? this.skipVotes.get(guildId, this.attempts.current(guildId)) : null;
+  }
+
   /** Goes back one track. The current one plays again after it. */
   async previous(context: JoinContext): Promise<void> {
     const { guildId } = context;
     await this.lock.run(guildId, async () => {
-      const track = this.history.get(guildId)?.pop();
+      const track = this.played.takeLast(guildId);
       if (!track) {
         throw new MusicBotError("NO_PREVIOUS_TRACK");
       }
 
       const state = await this.connect(context);
-      this.clearFailureTimer(guildId);
+      this.attempts.cancelRecovery(guildId);
       if (state.repeatMode === "track") {
         state.repeatMode = "off";
       }
@@ -248,6 +285,50 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     });
   }
 
+  /** Moves forwards or backwards and returns the new position. */
+  async seekBy(guildId: string, offsetMs: number): Promise<number> {
+    return this.lock.run(guildId, async () => {
+      const { currentTrack } = this.getQueue(guildId);
+      if (!currentTrack) {
+        throw new MusicBotError("QUEUE_EMPTY");
+      }
+      if (currentTrack.durationMs <= 0) {
+        throw new MusicBotError("SEEK_LIVE");
+      }
+      const latest = Math.max(0, currentTrack.durationMs - 1000);
+      const position = Math.min(latest, Math.max(0, this.player.getPosition(guildId) + offsetMs));
+      await this.player.seek(guildId, position);
+      return position;
+    });
+  }
+
+  async setEffect(guildId: string, effect: Effect): Promise<void> {
+    await this.lock.run(guildId, async () => {
+      this.settings.setEffect(guildId, effect);
+      if (!this.player.hasConnection(guildId)) {
+        return;
+      }
+      const { currentTrack } = this.getQueue(guildId);
+      const position = this.player.getPosition(guildId);
+      await this.player.setEffect(guildId, effect);
+      if (currentTrack && currentTrack.durationMs > 0) {
+        // Otherwise the sound that is already buffered plays without the effect first.
+        await this.player.seek(guildId, position);
+      }
+    });
+  }
+
+  getSleepTimer(guildId: string): SleepTimer | null {
+    return this.sleepTimers.get(guildId);
+  }
+
+  setSleepTimer(guildId: string, choice: SleepChoice): void {
+    if (choice !== "off" && !this.player.hasConnection(guildId)) {
+      throw new MusicBotError("QUEUE_EMPTY");
+    }
+    this.sleepTimers.set(guildId, choice);
+  }
+
   getVolume(guildId: string): number {
     return this.settings.getVolume(guildId);
   }
@@ -264,7 +345,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   }
 
   hasPrevious(guildId: string): boolean {
-    return (this.history.get(guildId)?.length ?? 0) > 0;
+    return this.played.list(guildId).length > 0;
   }
 
   async togglePause(guildId: string): Promise<GuildQueueState> {
@@ -296,8 +377,9 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
 
   async stop(guildId: string): Promise<void> {
     await this.lock.run(guildId, async () => {
-      this.resetPlayback(guildId);
       const state = this.getQueue(guildId);
+      this.keepForUndo(state);
+      this.resetPlayback(guildId);
       if (state.currentTrack) {
         await this.stopPlayer(guildId);
       }
@@ -309,23 +391,40 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   /** Leaves the voice channel and forgets the queue. */
   async leave(guildId: string): Promise<void> {
     await this.lock.run(guildId, async () => {
+      this.keepForUndo(this.getQueue(guildId));
       this.resetPlayback(guildId);
       await this.player.leave(guildId);
       this.queues.delete(guildId);
-      this.history.delete(guildId);
+      this.played.clear(guildId);
+    });
+  }
+
+  canUndo(guildId: string): boolean {
+    return this.removed.get(guildId) !== undefined;
+  }
+
+  /** Brings back the queue that was stopped last, at the position where it stopped. */
+  async undoStop(context: JoinContext): Promise<void> {
+    const { guildId } = context;
+    await this.lock.run(guildId, async () => {
+      const removed = this.removed.get(guildId);
+      if (!removed) {
+        throw new MusicBotError("NOTHING_TO_UNDO");
+      }
+      const state = await this.connect(context);
+      this.removed.discard(guildId);
+      state.upcomingTracks = [...removed.tracks, ...state.upcomingTracks].slice(0, MAX_QUEUED + 1);
+      state.repeatMode = removed.repeatMode;
+      state.currentTrack = this.takeNext(state);
+      if (!(await this.startCurrent(state, true))) {
+        await this.finishQueue(state);
+      }
     });
   }
 
   /** Leaves the voice channel. The queue stays, starting with the track that was playing. */
   async disconnectKeepingQueue(guildId: string): Promise<GuildQueueState> {
-    return this.lock.run(guildId, async () => {
-      if (this.player.hasConnection(guildId)) {
-        await this.player.leave(guildId).catch((error) => {
-          this.logger.warn({ err: error, guildId }, "Failed to leave the voice channel");
-        });
-      }
-      return this.shelveQueue(guildId);
-    });
+    return this.lock.run(guildId, () => this.disconnect(guildId));
   }
 
   /** The track id guards against removing another track when the queue has moved on. */
@@ -406,17 +505,20 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     resolved: ResolvedTrack[],
     requestedBy: string,
     position: QueuePosition,
-    onQueued?: (load: PlaylistLoad) => boolean
+    { totalCount = resolved.length, onQueued }: { totalCount?: number; onQueued?: (load: PlaylistLoad) => boolean } = {}
   ): Promise<EnqueueResult> {
     const { guildId } = context;
     return this.lock.run(guildId, async () => {
       const state = await this.connect(context);
-      const [first, ...rest] = resolved.map((track) => this.tracks.toQueueTrack(track, requestedBy));
+      const startedPlayback = !state.currentTrack;
+      const room = MAX_QUEUED - state.upcomingTracks.length + (startedPlayback ? 1 : 0);
+      if (room <= 0) {
+        throw new MusicBotError("QUEUE_FULL");
+      }
+      const [first, ...rest] = resolved.slice(0, room).map((track) => this.tracks.toQueueTrack(track, requestedBy));
       if (!first) {
         throw new MusicBotError("TRACK_NOT_FOUND");
       }
-
-      const startedPlayback = !state.currentTrack;
       if (startedPlayback) {
         state.currentTrack = first;
       }
@@ -446,7 +548,8 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       if (!onQueued?.(load)) {
         this.playlistLoads.finish(guildId, load);
       }
-      return { track: first, trackCount: resolved.length, startedPlayback };
+      const trackCount = Math.min(totalCount, room);
+      return { track: first, trackCount, leftOut: totalCount - trackCount, startedPlayback };
     });
   }
 
@@ -459,14 +562,17 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   ): Promise<void> {
     try {
       let offset: number | undefined = firstOffset;
-      while (offset !== undefined && this.playlistLoads.isActive(guildId, load)) {
+      let full = false;
+      while (offset !== undefined && !full && this.playlistLoads.isActive(guildId, load)) {
         const page = await this.tracks.playlistPage(url, offset, NEXT_PLAYLIST_PAGE);
         await this.lock.run(guildId, async () => {
           if (!this.playlistLoads.isActive(guildId, load)) {
             return;
           }
           const state = this.getQueue(guildId);
-          const tracks = page.tracks.map((track) => this.tracks.toQueueTrack(track, requestedBy));
+          const room = Math.max(0, MAX_QUEUED - state.upcomingTracks.length);
+          const tracks = page.tracks.slice(0, room).map((track) => this.tracks.toQueueTrack(track, requestedBy));
+          full = tracks.length < page.tracks.length;
           state.upcomingTracks.splice(load.insertIndex, 0, ...tracks);
           this.playlistLoads.onInserted(guildId, load, tracks.length);
           this.queues.save(state);
@@ -487,13 +593,17 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       this.shelveQueue(guildId);
       await this.player.join({ guildId, voiceChannelId, shardId });
       await this.player.setVolume(guildId, this.settings.getVolume(guildId));
+      const effect = this.settings.getEffect(guildId);
+      if (effect !== "off") {
+        await this.player.setEffect(guildId, effect);
+      }
     }
     return { ...this.getQueue(guildId), voiceChannelId, textChannelId };
   }
 
   private async advance(state: GuildQueueState, { failed = false } = {}): Promise<void> {
     const { guildId } = state;
-    this.clearFailureTimer(guildId);
+    this.attempts.cancelRecovery(guildId);
 
     if (state.repeatMode === "track" && state.currentTrack) {
       try {
@@ -507,7 +617,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
 
     const last = state.currentTrack;
     if (state.currentTrack && !failed) {
-      this.remember(guildId, state.currentTrack);
+      this.played.add(guildId, state.currentTrack);
       if (state.repeatMode === "queue") {
         state.upcomingTracks.push(state.currentTrack);
       }
@@ -527,7 +637,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   private async playSimilar(state: GuildQueueState, last: QueueTrack): Promise<boolean> {
     const { guildId } = state;
     for (let attempt = 0; attempt < AUTOPLAY_ATTEMPTS && this.wantsAutoplay(state); attempt += 1) {
-      state.currentTrack = await this.autoplay.next(guildId, last, this.history.get(guildId) ?? []);
+      state.currentTrack = await this.autoplay.next(guildId, last, this.played.list(guildId));
       if (!state.currentTrack) {
         return false;
       }
@@ -545,7 +655,7 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   private prepareAutoplay(state: GuildQueueState): void {
     const { guildId, currentTrack, upcomingTracks } = state;
     if (currentTrack && upcomingTracks.length === 0 && this.wantsAutoplay(state)) {
-      this.autoplay.prepare(guildId, currentTrack, this.history.get(guildId) ?? []);
+      this.autoplay.prepare(guildId, currentTrack, this.played.list(guildId));
     }
   }
 
@@ -567,11 +677,13 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       const track = state.currentTrack;
       try {
         const playable = await this.tracks.getPlayable(track);
-        this.nextPlaybackId(guildId);
-        await this.player.play(guildId, playable);
-        state.currentTrack = playable;
+        this.attempts.begin(guildId);
+        const startsLater = (playable.startAtMs ?? 0) < playable.durationMs;
+        await this.player.play(guildId, startsLater ? playable : { ...playable, startAtMs: undefined });
+        state.currentTrack = { ...playable, startAtMs: undefined };
         state.isPaused = false;
         this.queues.save(state);
+        this.removed.discard(guildId);
         this.recordPlay(guildId, playable);
         this.prefetch(state);
         if (playable.requestedBy) {
@@ -579,14 +691,14 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
           this.autoplay.clear(guildId);
         }
         this.prepareAutoplay(state);
-        this.logger.info({ guildId, trackTitle: playable.title }, "Playing track");
+        this.logger.info({ guildId, trackTitle: playable.title, startAtMs: playable.startAtMs }, "Playing track");
         return true;
       } catch (error) {
-        if (this.markRetried(guildId, track)) {
+        if (this.attempts.mayRetry(guildId, track.trackId, track.startAtMs)) {
           state.currentTrack = this.tracks.refresh(track);
           continue;
         }
-        this.retriedTracks.delete(guildId);
+        this.attempts.forgetRetry(guildId);
         if (!skipOnFailure) {
           throw error;
         }
@@ -598,63 +710,109 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     return false;
   }
 
-  private onTrackEnd(guildId: string): void {
-    const playbackId = this.playbackIds.get(guildId);
+  private onTrackEnd(guildId: string, positionMs: number): void {
+    const playbackId = this.attempts.current(guildId);
     this.runInBackground(guildId, "advance the queue", async () => {
       const state = this.getQueue(guildId);
-      if (state.currentTrack && this.playbackIds.get(guildId) === playbackId) {
-        this.retriedTracks.delete(guildId);
+      const track = state.currentTrack;
+      if (track && this.attempts.current(guildId) === playbackId) {
+        if (positionMs < track.durationMs - CUT_OFF_MS && this.attempts.mayRetry(guildId, track.trackId, positionMs)) {
+          this.logger.warn({ guildId, trackTitle: track.title, positionMs }, "Track was cut off, playing it on");
+          if (await this.playOn(state, track, positionMs)) {
+            return;
+          }
+        }
+        this.attempts.forgetRetry(guildId);
         this.emit("trackFinished", guildId);
-        await this.advance(state);
+        if (this.sleepTimers.get(guildId)?.choice === "track") {
+          await this.sleepAfterTrack(state, track);
+        } else {
+          await this.advance(state);
+        }
       }
     });
   }
 
-  private onTrackFailed(guildId: string): void {
-    const playbackId = this.playbackIds.get(guildId);
-    this.clearFailureTimer(guildId);
-    const timer = setTimeout(() => {
+  /** Starts a broken track again where it stopped. */
+  private async playOn(state: GuildQueueState, track: QueueTrack, positionMs: number): Promise<boolean> {
+    state.currentTrack = { ...this.tracks.refresh(track), startAtMs: positionMs };
+    try {
+      return await this.startCurrent(state, false);
+    } catch (error) {
+      this.logger.warn({ err: error, guildId: state.guildId, trackTitle: track.title }, "Retry of a track did not work");
+      return false;
+    }
+  }
+
+  /** The track is over, so the queue goes on with the next one later. */
+  private async sleepAfterTrack(state: GuildQueueState, finished: QueueTrack): Promise<void> {
+    this.played.add(state.guildId, finished);
+    if (state.repeatMode === "track") {
+      state.upcomingTracks.unshift(finished);
+    } else if (state.repeatMode === "queue") {
+      state.upcomingTracks.push(finished);
+    }
+    this.queues.save({ ...state, currentTrack: null });
+    await this.fallAsleep(state.guildId);
+  }
+
+  private async fallAsleep(guildId: string): Promise<void> {
+    await this.disconnect(guildId);
+    this.emit("fellAsleep", guildId);
+  }
+
+  private async disconnect(guildId: string): Promise<GuildQueueState> {
+    const position = this.player.getPosition(guildId);
+    if (this.player.hasConnection(guildId)) {
+      await this.player.leave(guildId).catch((error) => {
+        this.logger.warn({ err: error, guildId }, "Failed to leave the voice channel");
+      });
+    }
+    return this.shelveQueue(guildId, position);
+  }
+
+  private keepForUndo({ guildId, currentTrack, upcomingTracks, repeatMode }: GuildQueueState): void {
+    const current = currentTrack ? [{ ...currentTrack, startAtMs: this.player.getPosition(guildId) }] : [];
+    this.removed.keep(guildId, { tracks: [...current, ...upcomingTracks], repeatMode });
+  }
+
+  private onTrackFailed(guildId: string, positionMs: number): void {
+    const playbackId = this.attempts.current(guildId);
+    this.attempts.recoverLater(guildId, () => {
       this.runInBackground(guildId, "recover from a failed track", async () => {
         const state = this.getQueue(guildId);
         const track = state.currentTrack;
-        if (!track || this.playbackIds.get(guildId) !== playbackId) {
+        if (!track || this.attempts.current(guildId) !== playbackId) {
           return;
         }
 
-        if (this.markRetried(guildId, track)) {
-          state.currentTrack = this.tracks.refresh(track);
-          try {
-            await this.startCurrent(state, false);
-            return;
-          } catch (error) {
-            this.logger.warn({ err: error, guildId, trackTitle: track.title }, "Retry of a failed track did not work");
-          }
+        if (this.attempts.mayRetry(guildId, track.trackId, positionMs) && (await this.playOn(state, track, positionMs))) {
+          return;
         }
-        this.retriedTracks.delete(guildId);
+        this.attempts.forgetRetry(guildId);
         this.emit("trackUnplayable", guildId, track);
         if (state.repeatMode === "track") {
           state.repeatMode = "off";
         }
         await this.advance(state, { failed: true });
       });
-    }, FAILURE_RETRY_DELAY_MS);
-    this.failureTimers.set(guildId, timer);
+    });
   }
 
-  private onVoiceDisconnected(guildId: string): void {
+  private onVoiceDisconnected(guildId: string, positionMs: number): void {
     this.runInBackground(guildId, "keep the queue after a disconnect", async () => {
       if (!this.player.hasConnection(guildId)) {
-        this.shelveQueue(guildId);
+        this.shelveQueue(guildId, positionMs);
         this.emit("disconnected", guildId);
       }
     });
   }
 
-  private shelveQueue(guildId: string): GuildQueueState {
+  private shelveQueue(guildId: string, positionMs = 0): GuildQueueState {
     this.resetPlayback(guildId);
     const state = this.getQueue(guildId);
     if (state.currentTrack) {
-      state.upcomingTracks.unshift(state.currentTrack);
+      state.upcomingTracks.unshift({ ...state.currentTrack, startAtMs: positionMs });
       state.currentTrack = null;
     }
     state.voiceChannelId = null;
@@ -666,20 +824,14 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   private resetPlayback(guildId: string): void {
     this.playlistLoads.cancelAll(guildId);
     this.autoplay.clear(guildId);
-    this.clearFailureTimer(guildId);
-    this.retriedTracks.delete(guildId);
-    this.nextPlaybackId(guildId);
+    this.skipVotes.clear(guildId);
+    this.sleepTimers.clear(guildId);
+    this.attempts.reset(guildId);
   }
 
   private async stopPlayer(guildId: string): Promise<void> {
-    this.nextPlaybackId(guildId);
+    this.attempts.begin(guildId);
     await this.player.stop(guildId);
-  }
-
-  private remember(guildId: string, track: QueueTrack): void {
-    const played = this.history.get(guildId) ?? [];
-    played.push(track);
-    this.history.set(guildId, played.slice(-MAX_HISTORY));
   }
 
   private takeNext(state: GuildQueueState): QueueTrack | null {
@@ -701,24 +853,6 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     } catch (error) {
       this.logger.warn({ err: error }, "Failed to record a play");
     }
-  }
-
-  /** Returns true the first time a track fails. */
-  private markRetried(guildId: string, track: QueueTrack): boolean {
-    if (this.retriedTracks.get(guildId) === track.trackId) {
-      return false;
-    }
-    this.retriedTracks.set(guildId, track.trackId);
-    return true;
-  }
-
-  private nextPlaybackId(guildId: string): void {
-    this.playbackIds.set(guildId, (this.playbackIds.get(guildId) ?? 0) + 1);
-  }
-
-  private clearFailureTimer(guildId: string): void {
-    clearTimeout(this.failureTimers.get(guildId));
-    this.failureTimers.delete(guildId);
   }
 
   private runInBackground(guildId: string, purpose: string, action: () => Promise<void>): void {

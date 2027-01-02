@@ -26,6 +26,14 @@ export function getVideoId(value: string): string | null {
   return first === "shorts" || first === "live" || first === "embed" ? (second ?? null) : null;
 }
 
+/** Reads where a shared link starts: "90", "90s" or "1h2m3s". */
+export function getStartTime(value: string): number | undefined {
+  const params = parseUrl(value)?.searchParams;
+  const [, hours, minutes, seconds] = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(params?.get("t") ?? params?.get("start") ?? "") ?? [];
+  const total = Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+  return total > 0 ? total * 1000 : undefined;
+}
+
 /** Drops playlist and tracking parameters from a link to one video. */
 export function normalizeVideoUrl(value: string): string {
   const videoId = getVideoId(value);

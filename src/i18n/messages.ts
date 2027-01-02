@@ -16,6 +16,7 @@ const ja = {
   leftVoice: "ボイスチャンネルから退出しました",
   autoLeftIdle: "だれもいなくなったので、ボイスチャンネルから退出しました",
   autoLeftFinished: "しばらく曲がなかったので、ボイスチャンネルから退出しました",
+  autoLeftSleep: "スリープタイマーの時間になったので、退出しました。おやすみなさい",
 
   trackUnplayable: (title: string) =>
     `**${title}** を再生できませんでした\nYouTube が再生を許可していない可能性があります。別の動画で試してください`,
@@ -30,7 +31,9 @@ const ja = {
     playback: "曲がまた再生できるようになりました"
   },
   trackSkipped: "スキップしました",
+  skipVoted: (votes: number, needed: number) => `スキップに賛成しました（${votes} / ${needed}人）`,
   previousTrack: "前の曲に戻りました",
+  undone: "キューを元に戻しました",
   paused: "一時停止しました",
   resumed: "再開しました",
   stopped: "再生を止めて、キューを空にしました",
@@ -40,16 +43,43 @@ const ja = {
   volumeSet: (volume: number) => `音量を ${volume}% にしました`,
   repeatSet: { off: "リピートをオフにしました", track: "この曲をリピートします", queue: "キュー全体をリピートします" },
 
+  did: {
+    paused: (user: string) => `${user} さんが一時停止しました`,
+    resumed: (user: string) => `${user} さんが再開しました`,
+    skipped: (user: string) => `${user} さんがスキップしました`,
+    voted: (user: string, votes: number, needed: number) => `${user} さんがスキップに賛成しました（${votes} / ${needed}人）`,
+    wentBack: (user: string) => `${user} さんが前の曲に戻しました`,
+    seeked: (user: string, position: string) => `${user} さんが ${position} に移動しました`,
+    stopped: (user: string) => `${user} さんが停止しました`,
+    left: (user: string) => `${user} さんが退出させました`,
+    undid: (user: string) => `${user} さんがキューを元に戻しました`,
+    shuffled: (user: string) => `${user} さんがキューをシャッフルしました`,
+    removed: (user: string, title: string) => `${user} さんが「${title}」をキューから削除しました`,
+    movedUp: (user: string, title: string) => `${user} さんが「${title}」を次の曲にしました`,
+    volume: (user: string, volume: number) => `${user} さんが音量を ${volume}% にしました`,
+    repeat: {
+      off: (user: string) => `${user} さんがリピートをオフにしました`,
+      track: (user: string) => `${user} さんがこの曲をリピートにしました`,
+      queue: (user: string) => `${user} さんがキューをリピートにしました`
+    },
+    autoplay: (user: string, on: boolean) => `${user} さんが自動再生を${on ? "オン" : "オフ"}にしました`,
+    effect: (user: string, name: string) => `${user} さんが音の効果を「${name}」にしました`,
+    sleepSet: (user: string) => `${user} さんがスリープタイマーをセットしました`,
+    sleepCleared: (user: string) => `${user} さんがスリープタイマーを解除しました`
+  },
+
   playStarted: "再生を始めました",
   queued: "キューに追加しました",
   queuedNext: "次に流します",
   playlistAdded: (count: number) => `プレイリストの${count}曲を追加しました`,
+  queueLeftOut: (count: number) => `キューは500曲までなので、残りの${count}曲は入りませんでした`,
   playlistMixNote: "ミックスリストの曲順や内容は、YouTube の画面と違うことがあります",
 
   panelIdleTitle: "再生していません",
   panelIdleHint: "ボイスチャンネルに入って「曲を追加」を押すと、曲が流れます",
   panelKeptTitle: "停止中",
   panelKeptHint: "ボイスチャンネルに入って「再開」を押すと、続きから再生します",
+  panelUndoHint: "「元に戻す」を押すと、止めたところから続けられます（10分以内）",
   panelPlaying: "再生中",
   panelPaused: "一時停止中",
   panelUpNext: "次の曲",
@@ -59,6 +89,9 @@ const ja = {
   panelAutoplay: "自動再生オン",
   panelVolume: (volume: number) => `音量 ${volume}%`,
   panelRepeat: { off: "", track: "この曲をリピート", queue: "キューをリピート" },
+  panelSleepAt: (time: string) => `${time}に停止`,
+  panelSleepAfterTrack: "この曲で停止",
+  panelStartsAt: (position: string) => `${position} から`,
   buttonAdd: "曲を追加",
   buttonQueue: (count: number) => (count > 0 ? `キュー ${count}` : "キュー"),
   buttonHistory: "履歴",
@@ -67,6 +100,8 @@ const ja = {
   buttonFavorites: "お気に入り",
   buttonResume: "再開",
   buttonLeave: "退出",
+  buttonUndo: "元に戻す",
+  buttonSeekSeconds: "10秒",
   live: "ライブ",
 
   addTitle: "曲を追加",
@@ -76,11 +111,18 @@ const ja = {
 
   settingsTitle: "設定",
   settingsHint: "このサーバー全体の設定です",
+  settingsTabs: { playback: "再生", server: "サーバー" },
   settingsVolume: "音量",
   settingsQuieter: "小さく",
   settingsLouder: "大きく",
   settingsRepeat: "リピート",
   settingsRepeatModes: { off: "しない", track: "この曲をくり返す", queue: "キュー全体をくり返す" },
+  settingsEffect: "音の効果",
+  settingsEffects: { off: "なし", bass: "低音を強く", nightcore: "速く高く（ナイトコア）", slow: "ゆっくり低く" },
+  settingsSleep: "スリープタイマー",
+  settingsSleepChoices: { off: "オフ", track: "この曲が終わったら停止", "15": "15分後に停止", "30": "30分後に停止", "60": "1時間後に停止", "120": "2時間後に停止" },
+  settingsVoteSkip: "投票でスキップ",
+  settingsVoteSkipHint: "聞いている人の過半数が賛成するとスキップします。曲を頼んだ本人は、投票なしでスキップできます。変更には「サーバー管理」の権限が必要です",
   settingsAutoplay: "自動再生",
   settingsAutoplayHint: "キューが空になったら、似た曲を続けて流します",
   settingsLanguage: "表示言語",
@@ -153,7 +195,7 @@ const ja = {
   helpSections: [
     ["曲を流す", "`/play` 曲名か URL で流す\n`/playnext` 今の曲の次に流す\n`/playlist` プレイリストをまとめて追加\n`/favorites` `/history` お気に入りと、最近流れた曲"],
     ["操作する", "`/pause` `/skip` `/previous` `/stop` パネルのボタンと同じ\n`/seek` 好きな位置へ移動\n`/queue` `/shuffle` 順番の変更、削除、シャッフル\n`/like` 今の曲を保存、もう一度で外す"],
-    ["設定する", "`/settings` 音量、リピート、自動再生、表示言語\n`/leave` ボイスチャンネルから退出"]
+    ["設定する", "`/settings` 音量、リピート、音の効果、スリープタイマーなど\n`/leave` ボイスチャンネルから退出"]
   ],
   helpPrefix: (prefix: string) => `\`${prefix}play\` のように、\`/\` の代わりに \`${prefix}\` でも使えます`
 };
@@ -172,6 +214,7 @@ const en: Messages = {
   leftVoice: "Left the voice channel",
   autoLeftIdle: "Left the voice channel because nobody was there",
   autoLeftFinished: "Left the voice channel because nothing was playing for a while",
+  autoLeftSleep: "The sleep timer ended, so the bot left. Good night",
 
   trackUnplayable: (title) =>
     `Could not play **${title}**\nYouTube may not allow it to be played here. Please try another video`,
@@ -187,6 +230,8 @@ const en: Messages = {
   },
   trackSkipped: "Skipped",
   previousTrack: "Went back one track",
+  skipVoted: (votes, needed) => `You voted to skip (${votes} of ${needed})`,
+  undone: "The queue is back",
   paused: "Paused",
   resumed: "Resumed",
   stopped: "Stopped playback and cleared the queue",
@@ -196,16 +241,43 @@ const en: Messages = {
   volumeSet: (volume) => `Volume set to ${volume}%`,
   repeatSet: { off: "Repeat is off", track: "Repeating this track", queue: "Repeating the whole queue" },
 
+  did: {
+    paused: (user) => `${user} paused the music`,
+    resumed: (user) => `${user} resumed the music`,
+    skipped: (user) => `${user} skipped a track`,
+    voted: (user, votes, needed) => `${user} voted to skip (${votes} of ${needed})`,
+    wentBack: (user) => `${user} went back to the previous track`,
+    seeked: (user, position) => `${user} moved to ${position}`,
+    stopped: (user) => `${user} stopped the music`,
+    left: (user) => `${user} made the bot leave`,
+    undid: (user) => `${user} brought the queue back`,
+    shuffled: (user) => `${user} shuffled the queue`,
+    removed: (user, title) => `${user} removed "${title}" from the queue`,
+    movedUp: (user, title) => `${user} put "${title}" next`,
+    volume: (user, volume) => `${user} set the volume to ${volume}%`,
+    repeat: {
+      off: (user) => `${user} turned repeat off`,
+      track: (user) => `${user} put this track on repeat`,
+      queue: (user) => `${user} put the queue on repeat`
+    },
+    autoplay: (user, on) => `${user} turned autoplay ${on ? "on" : "off"}`,
+    effect: (user, name) => `${user} set the sound effect to "${name}"`,
+    sleepSet: (user) => `${user} set the sleep timer`,
+    sleepCleared: (user) => `${user} turned the sleep timer off`
+  },
+
   playStarted: "Now playing",
   queued: "Added to the queue",
   queuedNext: "Playing next",
   playlistAdded: (count) => `Added ${count === 1 ? "1 track" : `${count} tracks`} from the playlist`,
+  queueLeftOut: (count) => `The queue holds up to 500 tracks, so ${count} did not fit`,
   playlistMixNote: "The order and contents of a mix can differ from what YouTube shows you",
 
   panelIdleTitle: "Nothing is playing",
   panelIdleHint: "Join a voice channel and press Add a track to start",
   panelKeptTitle: "Stopped",
   panelKeptHint: "Join a voice channel and press Resume to continue",
+  panelUndoHint: "Press Undo within 10 minutes to go on where it stopped",
   panelPlaying: "Now playing",
   panelPaused: "Paused",
   panelUpNext: "Up next",
@@ -215,6 +287,9 @@ const en: Messages = {
   panelAutoplay: "Autoplay on",
   panelVolume: (volume) => `Volume ${volume}%`,
   panelRepeat: { off: "", track: "Repeating this track", queue: "Repeating the queue" },
+  panelSleepAt: (time) => `Stops ${time}`,
+  panelSleepAfterTrack: "Stops after this track",
+  panelStartsAt: (position) => `from ${position}`,
   buttonAdd: "Add a track",
   buttonQueue: (count) => (count > 0 ? `Queue ${count}` : "Queue"),
   buttonHistory: "History",
@@ -223,6 +298,8 @@ const en: Messages = {
   buttonFavorites: "Favorites",
   buttonResume: "Resume",
   buttonLeave: "Leave",
+  buttonUndo: "Undo",
+  buttonSeekSeconds: "10s",
   live: "Live",
 
   addTitle: "Add a track",
@@ -232,11 +309,18 @@ const en: Messages = {
 
   settingsTitle: "Settings",
   settingsHint: "These apply to the whole server",
+  settingsTabs: { playback: "Playback", server: "Server" },
   settingsVolume: "Volume",
   settingsQuieter: "Quieter",
   settingsLouder: "Louder",
   settingsRepeat: "Repeat",
   settingsRepeatModes: { off: "Off", track: "This track", queue: "The whole queue" },
+  settingsEffect: "Sound effect",
+  settingsEffects: { off: "None", bass: "More bass", nightcore: "Fast and high (nightcore)", slow: "Slow and low" },
+  settingsSleep: "Sleep timer",
+  settingsSleepChoices: { off: "Off", track: "Stop after this track", "15": "Stop in 15 minutes", "30": "Stop in 30 minutes", "60": "Stop in 1 hour", "120": "Stop in 2 hours" },
+  settingsVoteSkip: "Vote to skip",
+  settingsVoteSkipHint: "A track is skipped when more than half of the listeners agree. Whoever asked for it can skip without a vote. Changing this needs the Manage Server permission",
   settingsAutoplay: "Autoplay",
   settingsAutoplayHint: "Similar tracks follow when the queue runs out",
   settingsLanguage: "Display language",
@@ -309,7 +393,7 @@ const en: Messages = {
   helpSections: [
     ["Play", "`/play` a title or URL\n`/playnext` play it after the current track\n`/playlist` add a whole playlist\n`/favorites` `/history` saved tracks and recent ones"],
     ["Control", "`/pause` `/skip` `/previous` `/stop` same as the buttons\n`/seek` move to a position\n`/queue` `/shuffle` reorder, remove or shuffle\n`/like` save or unsave the current track"],
-    ["Set up", "`/settings` volume, repeat, autoplay and language\n`/leave` leave the voice channel"]
+    ["Set up", "`/settings` volume, repeat, sound effects, sleep timer and more\n`/leave` leave the voice channel"]
   ],
   helpPrefix: (prefix) => `You can also use \`${prefix}\` instead of \`/\`, as in \`${prefix}play\``
 };

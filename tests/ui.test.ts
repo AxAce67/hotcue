@@ -22,7 +22,19 @@ const STATS = { totalPlayCount: 1, uniqueTrackCount: 1, guildCount: 1, memberCou
 function describePanel(changes: Partial<GuildQueueState>, language: LanguageCode = "ja", view: Partial<PanelView> = {}) {
   const state = { ...createEmptyQueueState("g"), ...changes };
   const json = buildControlPanel(
-    { state, positionMs: 0, volume: 80, hasPrevious: false, isConnected: true, autoplay: false, ...view },
+    {
+      state,
+      positionMs: 0,
+      volume: 80,
+      hasPrevious: false,
+      isConnected: true,
+      autoplay: false,
+      effect: "off",
+      sleep: null,
+      skipVote: null,
+      canUndo: false,
+      ...view
+    },
     language
   ).toJSON();
   const components = json.components.flatMap((part): object[] => ("components" in part ? part.components : [part]));
@@ -39,8 +51,12 @@ describe("control panel", () => {
   it("reads its own button ids only", () => {
     const { buttons } = describePanel({ currentTrack: makeTrack("a") });
     const actions = buttons.map((button) => parsePanelButtonId(button.custom_id));
-    expect(actions).toEqual(["previous", "pause", "skip", "stop", "like", null, "queue", "favorites", "settings"]);
-    expect(buttons[5]!.custom_id).toBe("addtrack");
+    expect(actions).toEqual([
+      ...["previous", "rewind", "pause", "forward", "skip"],
+      ...["repeat", "shuffle", "like", "stop"],
+      ...[null, "queue", "favorites", "settings"]
+    ]);
+    expect(buttons[9]!.custom_id).toBe("addtrack");
     expect(parsePanelButtonId("queueview:next:g")).toBeNull();
   });
 
@@ -73,6 +89,35 @@ describe("control panel", () => {
     expect(text).toContain("Picked by autoplay");
     expect(text).toContain("Autoplay on");
     expect(text).not.toContain("<@");
+  });
+
+  it("shows who did what, the effect and the sleep timer", () => {
+    const { text } = describePanel({ currentTrack: makeTrack("a") }, "ja", {
+      lastAction: "<@1> さんがスキップしました",
+      effect: "nightcore",
+      sleep: { choice: "30", endsAt: 1_800_000_000_000 }
+    });
+    expect(text).toContain("<@1> さんがスキップしました");
+    expect(text).toContain("ナイトコア");
+    expect(text).toContain("<t:1800000000:R>に停止");
+  });
+
+  it("offers to bring a stopped queue back", () => {
+    const { buttons, text } = describePanel({}, "ja", { canUndo: true, lastAction: "<@1> さんが停止しました" });
+    expect(buttons.map(({ label }) => label)).toEqual(["元に戻す", "曲を追加", "お気に入り", "履歴", "退出"]);
+    expect(text).toContain("<@1> さんが停止しました");
+  });
+
+  it("counts votes on the skip button", () => {
+    const { buttons } = describePanel({ currentTrack: makeTrack("a") }, "ja", { skipVote: { votes: 1, needed: 3 } });
+    expect(buttons[4]).toMatchObject({ custom_id: "music:skip:g", label: "1/3" });
+  });
+
+  it("cannot jump within a live stream", () => {
+    const { buttons } = describePanel({ currentTrack: makeTrack("a", { durationMs: 0 }) });
+    expect(buttons.filter(({ disabled }) => disabled).map(({ custom_id }) => custom_id.split(":")[1])).toEqual([
+      ...["previous", "rewind", "forward", "shuffle"]
+    ]);
   });
 
   it("handles live streams", () => {
@@ -147,7 +192,8 @@ describe("control panel message", () => {
 describe("queue and search messages", () => {
   const noPanel = {
     refresh: async () => undefined,
-    moveToBottom: async () => undefined
+    moveToBottom: async () => undefined,
+    noteAction: () => undefined
   } as unknown as ControlPanelService;
 
   function createInteraction(customId: string, values?: string[], userId = "user-1") {
@@ -279,6 +325,38 @@ describe("queue and search messages", () => {
     expect(service.getQueue("guild-1").repeatMode).toBe("queue");
     expect(settings.hasAutoplay("guild-1")).toBe(true);
     expect(settings.getLanguage("guild-1")).toBe("en");
+  });
+
+  it("lets only people who manage the server turn votes on", async () => {
+    const { favorites, service, settings } = createHarness();
+    const view = new SettingsView(service, noPanel, settings, favorites, silent);
+    const press = async (allowed: boolean) => {
+      const interaction = {
+        ...createInteraction("settings:voteskip:guild-1"),
+        guildId: "guild-1",
+        member: { voice: { channelId: null } },
+        memberPermissions: { has: () => allowed }
+      };
+      await view.handle(asInteraction(interaction as never));
+      return interaction;
+    };
+    await expect(press(false)).rejects.toThrow("MANAGE_GUILD_REQUIRED");
+    expect(settings.hasVoteSkip("guild-1")).toBe(false);
+    const { editReply } = await press(true);
+    expect(settings.hasVoteSkip("guild-1")).toBe(true);
+    expect(JSON.stringify(editReply.mock.calls)).toContain("投票でスキップ");
+  });
+
+  it("changes the effect and the sleep timer", async () => {
+    const { add, favorites, player, service, settings } = createHarness();
+    await add("a");
+    const view = new SettingsView(service, noPanel, settings, favorites, silent);
+    const choose = (action: string, value: string) =>
+      view.handle(asInteraction({ ...createInteraction(`settings:${action}:guild-1`, [value]), guildId: "guild-1" } as never));
+    await choose("effect", "bass");
+    await choose("sleep", "track");
+    expect(player.effects).toEqual(["bass"]);
+    expect(service.getSleepTimer("guild-1")?.choice).toBe("track");
   });
 
   it("deletes the data of the person who confirms, and nobody else's", async () => {

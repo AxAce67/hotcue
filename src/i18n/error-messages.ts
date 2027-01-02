@@ -83,6 +83,18 @@ const errorMessages = {
     ja: "再生中の曲がありません\n`/play 曲名` で再生できます",
     en: "Nothing is playing right now\nStart a track with `/play title`"
   },
+  QUEUE_FULL: {
+    ja: "キューがいっぱいです（500曲まで）\n曲が進むか、キューから曲を削除すると追加できます",
+    en: "The queue is full (up to 500 tracks)\nYou can add more once tracks have played or been removed"
+  },
+  NOTHING_TO_UNDO: {
+    ja: "元に戻せるキューがありません\n戻せるのは、止めてから10分以内です",
+    en: "There is no queue to bring back\nThis works for 10 minutes after stopping"
+  },
+  MANAGE_GUILD_REQUIRED: {
+    ja: "この設定を変えられるのは、「サーバー管理」の権限がある人だけです",
+    en: "Only people with the Manage Server permission can change this"
+  },
   PLAYER_NOT_FOUND: {
     ja: "再生プレイヤーが見つかりません\nもう一度再生を始めると解決する場合があります",
     en: "The playback session could not be found\nStart playback again"

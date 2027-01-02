@@ -41,6 +41,9 @@ const descriptions = {
 
 export type CommandName = keyof typeof descriptions;
 
+/** Only the panel has these. */
+export type PanelOnlyAction = "rewind" | "forward" | "undo";
+
 export function isCommandName(value: string): value is CommandName {
   return Object.hasOwn(descriptions, value);
 }

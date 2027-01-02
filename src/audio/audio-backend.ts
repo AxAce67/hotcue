@@ -1,5 +1,5 @@
 import type { EventEmitter } from "node:events";
-import type { ResolvedPlaylist, ResolvedTrack } from "../types/music.js";
+import type { Effect, ResolvedPlaylist, ResolvedTrack } from "../types/music.js";
 
 export interface PlaylistPage {
   offset: number;
@@ -18,13 +18,13 @@ export interface JoinRequest {
   shardId: number;
 }
 
-export type PlayableTrack = Pick<ResolvedTrack, "encodedTrack" | "playbackIdentifier">;
+export type PlayableTrack = Pick<ResolvedTrack, "encodedTrack" | "playbackIdentifier" | "startAtMs">;
 
 export interface AudioPlayerEvents {
   /** The track played to its end. Not sent when the bot stopped or replaced it. */
-  trackEnd: [guildId: string];
-  trackFailed: [guildId: string];
-  voiceDisconnected: [guildId: string];
+  trackEnd: [guildId: string, positionMs: number];
+  trackFailed: [guildId: string, positionMs: number];
+  voiceDisconnected: [guildId: string, positionMs: number];
   voiceMoved: [guildId: string, voiceChannelId: string];
 }
 
@@ -36,6 +36,7 @@ export interface AudioPlayer extends EventEmitter<AudioPlayerEvents> {
   play(guildId: string, track: PlayableTrack): Promise<void>;
   setPaused(guildId: string, paused: boolean): Promise<void>;
   setVolume(guildId: string, volume: number): Promise<void>;
+  setEffect(guildId: string, effect: Effect): Promise<void>;
   seek(guildId: string, positionMs: number): Promise<void>;
   stop(guildId: string): Promise<void>;
   getPosition(guildId: string): number;

@@ -8,7 +8,7 @@ import type { CommandContext } from "../commands/context.js";
 import { getMessages } from "../i18n/messages.js";
 import type { MusicService } from "../queue/music-service.js";
 import type { SettingsRepository } from "../storage/settings-repository.js";
-import { formatDuration, trackLink } from "../utils/format.js";
+import { formatDuration, trackLink, trackTitle } from "../utils/format.js";
 import { makeButton } from "./buttons.js";
 import { COLORS, trackCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
@@ -82,17 +82,23 @@ export class QueueViewer {
     }
     this.music.requireVoiceAccess(guildId, interaction.member.voice.channelId);
 
+    const { did } = getMessages(this.settings.getLanguage(guildId));
+    const user = `<@${interaction.user.id}>`;
+
     await interaction.deferUpdate();
     try {
       if (!selected) {
         await this.music.shuffle(guildId);
+        this.panel.noteAction(guildId, did.shuffled(user));
         session.page = 0;
       } else if (action === "remove") {
         const removed = await this.music.removeUpcoming(guildId, selected.index, selected.trackId);
+        this.panel.noteAction(guildId, did.removed(user, trackTitle(removed, 40)));
         const language = this.settings.getLanguage(guildId);
         await notifyPrivately(interaction, trackCard(language, getMessages(language).queueRemoved, removed));
       } else {
-        await this.music.moveToFront(guildId, selected.index, selected.trackId);
+        const moved = await this.music.moveToFront(guildId, selected.index, selected.trackId);
+        this.panel.noteAction(guildId, did.movedUp(user, trackTitle(moved, 40)));
         session.page = 0;
       }
     } finally {

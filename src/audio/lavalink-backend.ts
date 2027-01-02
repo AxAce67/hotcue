@@ -4,16 +4,18 @@ import type pino from "pino";
 import { Connectors, LoadType, Shoukaku, type Player, type Track } from "shoukaku";
 import type { AppConfig } from "../config/env.js";
 import { MusicBotError, toMessage } from "../errors.js";
-import type { ResolvedPlaylist, ResolvedTrack } from "../types/music.js";
+import type { Effect, ResolvedPlaylist, ResolvedTrack } from "../types/music.js";
 import { normalizeVideoUrl, parseUrl } from "../utils/youtube-url.js";
 import type { AudioPlayer, AudioPlayerEvents, JoinRequest, PlayableTrack, TrackSource } from "./audio-backend.js";
+import { EFFECTS } from "./effects.js";
+import { PlaybackClock } from "./playback-clock.js";
 
 /** Discord moved or removed the bot. The voice state update tells which one it was. */
 const VOICE_CHANNEL_CHANGED = 4014;
 
 export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements AudioPlayer, TrackSource {
   private readonly shoukaku: Shoukaku;
-  private readonly positions = new Map<string, { position: number; updatedAt: number }>();
+  private readonly clocks = new Map<string, PlaybackClock>();
   private readonly leaving = new Set<string>();
 
   constructor(
@@ -95,7 +97,7 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
       await this.shoukaku.leaveVoiceChannel(guildId);
     } finally {
       this.leaving.delete(guildId);
-      this.positions.delete(guildId);
+      this.clocks.delete(guildId);
     }
   }
 
@@ -115,9 +117,12 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
     }
 
     const player = this.getPlayer(guildId);
+    const startAtMs = track.startAtMs ?? 0;
     try {
+      this.clocks.get(guildId)?.start(startAtMs);
       await player.playTrack({
         track: track.encodedTrack ? { encoded: track.encodedTrack } : { identifier: track.playbackIdentifier },
+        position: startAtMs,
         paused: false
       });
     } catch (error) {
@@ -126,19 +131,23 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
   }
 
   async setPaused(guildId: string, paused: boolean): Promise<void> {
-    const player = this.getPlayer(guildId);
-    const position = this.getPosition(guildId);
-    await player.setPaused(paused);
-    this.positions.set(guildId, { position, updatedAt: Date.now() });
+    await this.getPlayer(guildId).setPaused(paused);
+    this.clocks.get(guildId)?.setPaused(paused);
   }
 
   async setVolume(guildId: string, volume: number): Promise<void> {
     await this.getPlayer(guildId).setGlobalVolume(volume);
   }
 
+  async setEffect(guildId: string, effect: Effect): Promise<void> {
+    const { filters, speed } = EFFECTS[effect];
+    await this.getPlayer(guildId).setFilters(filters);
+    this.clocks.get(guildId)?.setSpeed(speed);
+  }
+
   async seek(guildId: string, positionMs: number): Promise<void> {
     await this.getPlayer(guildId).seekTo(positionMs);
-    this.positions.set(guildId, { position: positionMs, updatedAt: Date.now() });
+    this.clocks.get(guildId)?.seek(positionMs);
   }
 
   async stop(guildId: string): Promise<void> {
@@ -146,12 +155,7 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
   }
 
   getPosition(guildId: string): number {
-    const player = this.shoukaku.players.get(guildId);
-    const last = this.positions.get(guildId);
-    if (!player || !last) {
-      return 0;
-    }
-    return player.paused ? last.position : last.position + Date.now() - last.updatedAt;
+    return this.clocks.get(guildId)?.now() ?? 0;
   }
 
   private async load(identifier: string): Promise<Track[]> {
@@ -205,27 +209,27 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
 
   private listen(player: Player): void {
     const { guildId } = player;
-    player.on("start", () => {
-      this.positions.set(guildId, { position: 0, updatedAt: Date.now() });
-    });
-    player.on("update", ({ state }) => {
-      this.positions.set(guildId, { position: state.position, updatedAt: Date.now() });
-    });
+    const clock = new PlaybackClock();
+    this.clocks.set(guildId, clock);
+    player.on("start", () => clock.onStarted());
+    player.on("update", ({ state }) => clock.onReport(state.position));
     player.on("end", ({ reason }) => {
-      this.positions.delete(guildId);
+      const position = clock.now();
+      clock.stop();
+      this.logger.debug({ guildId, reason, position }, "Track ended");
       if (reason === "finished") {
-        this.emit("trackEnd", guildId);
+        this.emit("trackEnd", guildId, position);
       } else if (reason === "loadFailed") {
-        this.emit("trackFailed", guildId);
+        this.emit("trackFailed", guildId, position);
       }
     });
     player.on("exception", ({ exception }) => {
       this.logger.warn({ guildId, exception }, "Track exception");
-      this.emit("trackFailed", guildId);
+      this.emit("trackFailed", guildId, clock.now());
     });
     player.on("stuck", ({ thresholdMs }) => {
       this.logger.warn({ guildId, thresholdMs }, "Track stuck");
-      this.emit("trackFailed", guildId);
+      this.emit("trackFailed", guildId, clock.now());
     });
     player.on("closed", ({ code, reason }) => {
       this.logger.warn({ guildId, code, reason }, "Voice connection closed");
@@ -252,9 +256,10 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
     if (this.leaving.has(guildId)) {
       return;
     }
+    const position = this.getPosition(guildId);
     void this.leave(guildId)
       .catch((error) => this.logger.warn({ err: error, guildId }, "Failed to clean up the voice connection"))
-      .finally(() => this.emit("voiceDisconnected", guildId));
+      .finally(() => this.emit("voiceDisconnected", guildId, position));
   }
 }
 

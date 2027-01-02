@@ -16,7 +16,7 @@ import { HistoryRepository } from "../src/storage/history-repository.js";
 import { QueueRepository } from "../src/storage/queue-repository.js";
 import { SettingsRepository } from "../src/storage/settings-repository.js";
 import { StatsRepository } from "../src/storage/stats-repository.js";
-import type { QueueTrack, ResolvedPlaylist, ResolvedTrack } from "../src/types/music.js";
+import type { Effect, QueueTrack, ResolvedPlaylist, ResolvedTrack } from "../src/types/music.js";
 
 export const silent = pino({ enabled: false });
 export const context = { guildId: "guild-1", voiceChannelId: "voice-1", textChannelId: "text-1", shardId: 0 };
@@ -81,9 +81,14 @@ export class FakePlayer extends EventEmitter<AudioPlayerEvents> implements Audio
       throw new Error("cannot play");
     }
     this.played.push(name);
+    this.position = track.startAtMs ?? 0;
+    this.startedAt.push(this.position);
   }
   volume = 100;
+  position = 0;
   readonly seeks: number[] = [];
+  readonly startedAt: number[] = [];
+  readonly effects: Effect[] = [];
 
   async setPaused(): Promise<void> {}
   async setVolume(_guildId: string, volume: number): Promise<void> {
@@ -91,12 +96,16 @@ export class FakePlayer extends EventEmitter<AudioPlayerEvents> implements Audio
   }
   async seek(_guildId: string, positionMs: number): Promise<void> {
     this.seeks.push(positionMs);
+    this.position = positionMs;
   }
   async stop(): Promise<void> {
     this.stops += 1;
   }
   getPosition(): number {
-    return 0;
+    return this.position;
+  }
+  async setEffect(_guildId: string, effect: Effect): Promise<void> {
+    this.effects.push(effect);
   }
 }
 
