@@ -29,7 +29,9 @@ def configure_logging() -> None:
 
 configure_logging()
 
-UPSTREAM_TIMEOUT_SECONDS = 10
+# Two short tries to connect fit into the ten seconds after which the player gives up on a silent track.
+UPSTREAM_TIMEOUT = httpx.Timeout(10, connect=3)
+CONNECT_RETRIES = 1
 
 
 @asynccontextmanager
@@ -94,7 +96,11 @@ async def try_open_upstream_stream(source, request: Request) -> Response | None:
     # YouTube answers several times faster when a range is given, even if it is the whole file.
     headers["Range"] = requested_range or "bytes=0-"
 
-    client = httpx.AsyncClient(follow_redirects=True, timeout=UPSTREAM_TIMEOUT_SECONDS)
+    client = httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=UPSTREAM_TIMEOUT,
+        transport=httpx.AsyncHTTPTransport(retries=CONNECT_RETRIES),
+    )
     upstream = await open_upstream(client, request.method, source.upstream_url, headers)
     if upstream is None:
         await client.aclose()

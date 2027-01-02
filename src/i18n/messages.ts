@@ -16,6 +16,7 @@ const ja = {
   leftVoice: "ボイスチャンネルから退出しました",
   autoLeftIdle: "だれもいなくなったので、ボイスチャンネルから退出しました",
   autoLeftFinished: "しばらく曲がなかったので、ボイスチャンネルから退出しました",
+  autoLeftPaused: "一時停止が30分続いたので、ボイスチャンネルから退出しました",
   autoLeftSleep: "スリープタイマーの時間になったので、退出しました。おやすみなさい",
 
   trackUnplayable: (title: string) =>
@@ -111,10 +112,9 @@ const ja = {
 
   settingsTitle: "設定",
   settingsHint: "このサーバー全体の設定です",
-  settingsTabs: { playback: "再生", server: "サーバー" },
+  settingsTabs: { playback: "音と再生", server: "サーバー" },
+  settingsChoice: (name: string, value: string) => `${name}：${value}`,
   settingsVolume: "音量",
-  settingsQuieter: "小さく",
-  settingsLouder: "大きく",
   settingsRepeat: "リピート",
   settingsRepeatModes: { off: "しない", track: "この曲をくり返す", queue: "キュー全体をくり返す" },
   settingsEffect: "音の効果",
@@ -122,7 +122,7 @@ const ja = {
   settingsSleep: "スリープタイマー",
   settingsSleepChoices: { off: "オフ", track: "この曲が終わったら停止", "15": "15分後に停止", "30": "30分後に停止", "60": "1時間後に停止", "120": "2時間後に停止" },
   settingsVoteSkip: "投票でスキップ",
-  settingsVoteSkipHint: "聞いている人の過半数が賛成するとスキップします。曲を頼んだ本人は、投票なしでスキップできます。変更には「サーバー管理」の権限が必要です",
+  settingsVoteSkipHint: "聞いている人の過半数が賛成するとスキップします。曲を頼んだ本人は、投票なしでスキップできます。停止と退出は、「サーバー管理」の権限がある人だけになります。この設定の変更にも、同じ権限が必要です",
   settingsAutoplay: "自動再生",
   settingsAutoplayHint: "キューが空になったら、似た曲を続けて流します",
   settingsLanguage: "表示言語",
@@ -214,6 +214,7 @@ const en: Messages = {
   leftVoice: "Left the voice channel",
   autoLeftIdle: "Left the voice channel because nobody was there",
   autoLeftFinished: "Left the voice channel because nothing was playing for a while",
+  autoLeftPaused: "Left the voice channel after 30 minutes on pause",
   autoLeftSleep: "The sleep timer ended, so the bot left. Good night",
 
   trackUnplayable: (title) =>
@@ -309,10 +310,9 @@ const en: Messages = {
 
   settingsTitle: "Settings",
   settingsHint: "These apply to the whole server",
-  settingsTabs: { playback: "Playback", server: "Server" },
+  settingsTabs: { playback: "Sound", server: "Server" },
+  settingsChoice: (name, value) => `${name}: ${value}`,
   settingsVolume: "Volume",
-  settingsQuieter: "Quieter",
-  settingsLouder: "Louder",
   settingsRepeat: "Repeat",
   settingsRepeatModes: { off: "Off", track: "This track", queue: "The whole queue" },
   settingsEffect: "Sound effect",
@@ -320,7 +320,7 @@ const en: Messages = {
   settingsSleep: "Sleep timer",
   settingsSleepChoices: { off: "Off", track: "Stop after this track", "15": "Stop in 15 minutes", "30": "Stop in 30 minutes", "60": "Stop in 1 hour", "120": "Stop in 2 hours" },
   settingsVoteSkip: "Vote to skip",
-  settingsVoteSkipHint: "A track is skipped when more than half of the listeners agree. Whoever asked for it can skip without a vote. Changing this needs the Manage Server permission",
+  settingsVoteSkipHint: "A track is skipped when more than half of the listeners agree. Whoever asked for it can skip without a vote. Stopping and leaving, and changing this setting, need the Manage Server permission",
   settingsAutoplay: "Autoplay",
   settingsAutoplayHint: "Similar tracks follow when the queue runs out",
   settingsLanguage: "Display language",

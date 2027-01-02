@@ -317,11 +317,11 @@ describe("queue and search messages", () => {
     const view = new SettingsView(service, noPanel, settings, favorites, silent);
     const press = (action: string, values?: string[]) =>
       view.handle(asInteraction({ ...createInteraction(`settings:${action}:guild-1`, values), guildId: "guild-1" } as never));
-    await press("quieter");
+    await press("volume", ["30"]);
     await press("repeat", ["queue"]);
     await press("autoplay");
     await press("language");
-    expect(settings.getVolume("guild-1")).toBe(90);
+    expect(settings.getVolume("guild-1")).toBe(30);
     expect(service.getQueue("guild-1").repeatMode).toBe("queue");
     expect(settings.hasAutoplay("guild-1")).toBe(true);
     expect(settings.getLanguage("guild-1")).toBe("en");

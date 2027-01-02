@@ -177,12 +177,18 @@ export class CommandHandler {
       throw new MusicBotError("SEEK_INVALID");
     }
     this.requireVoice(context);
+    if (position > this.music.getPlaybackPosition(context.guildId)) {
+      this.requireNoVote(context, { requesterMay: true });
+    }
     await this.music.seek(context.guildId, position);
     await this.showSeeked(context, position);
   }
 
   private async seekBy(context: CommandContext, offsetMs: number): Promise<void> {
     this.requireVoice(context);
+    if (offsetMs > 0) {
+      this.requireNoVote(context, { requesterMay: true });
+    }
     await this.showSeeked(context, await this.music.seekBy(context.guildId, offsetMs));
   }
 
@@ -228,6 +234,7 @@ export class CommandHandler {
 
   private async stop(context: CommandContext): Promise<void> {
     this.requireVoice(context);
+    this.requireNoVote(context);
     await this.music.stop(context.guildId);
     await this.updatePanel(context, this.text(context).stopped, (did, user) => did.stopped(user));
   }
@@ -253,6 +260,7 @@ export class CommandHandler {
 
   private async leave(context: CommandContext): Promise<void> {
     this.requireVoice(context);
+    this.requireNoVote(context);
     await this.panel.remove(context.guildId);
     await this.music.leave(context.guildId);
     this.noteAction(context, (did, user) => did.left(user));
@@ -295,6 +303,18 @@ export class CommandHandler {
 
   private async notify(context: CommandContext, message: string): Promise<void> {
     await context.respond(textCard(message), { notice: true });
+  }
+
+  /** Where skipping needs a vote, nobody should be able to end a track for the others in another way. */
+  private requireNoVote({ guildId, userId, listenerIds, canManage }: CommandContext, { requesterMay = false } = {}): void {
+    const { currentTrack } = this.music.getQueue(guildId);
+    const isAlone = listenerIds.every((id) => id === userId);
+    if (!this.settings.hasVoteSkip(guildId) || !currentTrack || canManage || isAlone) {
+      return;
+    }
+    if (!requesterMay || currentTrack.requestedBy !== userId) {
+      throw new MusicBotError("VOTE_REQUIRED");
+    }
   }
 
   requireVoice(context: CommandContext): JoinContext {

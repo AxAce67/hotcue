@@ -53,6 +53,7 @@ interface MusicServiceEvents {
   trackUnplayable: [guildId: string, track: QueueTrack];
   trackFinished: [guildId: string];
   disconnected: [guildId: string];
+  paused: [guildId: string];
   fellAsleep: [guildId: string];
   undoExpired: [guildId: string];
 }
@@ -357,6 +358,9 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
       await this.player.setPaused(guildId, !state.isPaused);
       state.isPaused = !state.isPaused;
       this.queues.save(state);
+      if (state.isPaused) {
+        this.emit("paused", guildId);
+      }
       return state;
     });
   }

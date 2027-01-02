@@ -7,8 +7,9 @@ import type { ControlPanelService } from "../ui/control-panel-service.js";
 
 const IDLE_TIMEOUT_MS = 3 * 60_000;
 const FINISHED_TIMEOUT_MS = 10 * 60_000;
+const PAUSED_TIMEOUT_MS = 30 * 60_000;
 
-/** Leaves a voice channel when nobody else is in it, or when nothing has been playing, for a while. */
+/** Leaves a voice channel when nobody else is in it, or when nothing has been playing, for a while. Paused music can go on later. */
 export function registerIdleDisconnect(
   client: Client,
   music: MusicService,
@@ -18,13 +19,14 @@ export function registerIdleDisconnect(
 ): void {
   const idleTimers = new Map<string, NodeJS.Timeout>();
   const finishedTimers = new Map<string, NodeJS.Timeout>();
+  const pausedTimers = new Map<string, NodeJS.Timeout>();
 
   const isAlone = (guildId: string): boolean => {
     const channel = client.guilds.cache.get(guildId)?.members.me?.voice.channel;
     return Boolean(channel) && countHumanMembers(channel!.members.values()) === 0;
   };
 
-  const leave = async (guildId: string, reason: "autoLeftIdle" | "autoLeftFinished") => {
+  const leave = async (guildId: string, reason: "autoLeftIdle" | "autoLeftFinished" | "autoLeftPaused") => {
     logger.info({ guildId, reason }, "Leaving the voice channel");
     await music.disconnectKeepingQueue(guildId);
     await panel.showNote(guildId, getMessages(settings.getLanguage(guildId))[reason]);
@@ -43,6 +45,15 @@ export function registerIdleDisconnect(
     schedule(finishedTimers, guildId, FINISHED_TIMEOUT_MS, async () => {
       if (music.getConnectedGuildIds().includes(guildId) && !music.getQueue(guildId).currentTrack) {
         await leave(guildId, "autoLeftFinished");
+      }
+    });
+  });
+
+  // Pausing again starts the wait again.
+  music.on("paused", (guildId) => {
+    schedule(pausedTimers, guildId, PAUSED_TIMEOUT_MS, async () => {
+      if (music.getConnectedGuildIds().includes(guildId) && music.getQueue(guildId).isPaused) {
+        await leave(guildId, "autoLeftPaused");
       }
     });
   });

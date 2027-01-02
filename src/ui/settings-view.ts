@@ -22,7 +22,7 @@ import { COLORS, textCard } from "./cards.js";
 import type { ControlPanelService } from "./control-panel-service.js";
 import { deleteReplyLater, replyPrivately, toMessage, type ComponentInteraction } from "./reply.js";
 
-const VOLUME_STEP = 10;
+const VOLUMES = Array.from({ length: 11 }, (_, index) => String(index * 10));
 const REPEAT_MODES = ["off", "track", "queue"] as const;
 /** These work without being in the voice channel. */
 const SERVER_ACTIONS = new Set(["server", "language", "voteskip"]);
@@ -86,9 +86,8 @@ export class SettingsView {
     const text = getMessages(this.settings.getLanguage(guildId));
     const note = (what: string) => this.panel.noteAction(guildId, what);
 
-    if (action === "quieter" || action === "louder") {
-      const wanted = this.settings.getVolume(guildId) + (action === "louder" ? VOLUME_STEP : -VOLUME_STEP);
-      note(text.did.volume(user, await this.music.setVolume(guildId, wanted)));
+    if (action === "volume") {
+      note(text.did.volume(user, await this.music.setVolume(guildId, Number(value))));
     } else if (action === "repeat") {
       const mode = REPEAT_MODES.find((known) => known === value) ?? "off";
       await this.music.setRepeat(guildId, () => mode);
@@ -160,25 +159,23 @@ export class SettingsView {
   }
 
   private addPlayback(card: ContainerBuilder, guildId: string, text: Messages): void {
-    const volume = this.settings.getVolume(guildId);
     const id = (action: string) => `settings:${action}:${guildId}`;
+    const volume = String(this.settings.getVolume(guildId));
+    // `/volume` can also set values in between.
+    const volumes = [...new Set([...VOLUMES, volume])].sort((a, b) => Number(b) - Number(a));
+    const volumeLabels = Object.fromEntries(volumes.map((value) => [value, `${value}%`]));
+    const { repeatMode } = this.music.getQueue(guildId);
+    const sleep = this.music.getSleepTimer(guildId)?.choice ?? "off";
     card
-      .addTextDisplayComponents(describe(`**${text.settingsVolume}**  ${volume}%`))
+      .addActionRowComponents(menu(id("volume"), text.settingsVolume, volumes, volumeLabels, volume, text))
       .addActionRowComponents(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(
-          makeButton(id("quieter"), { emoji: "🔉", label: text.settingsQuieter, enabled: volume > 0 }),
-          makeButton(id("louder"), { emoji: "🔊", label: text.settingsLouder, enabled: volume < 100 })
-        )
+        menu(id("effect"), text.settingsEffect, EFFECT_NAMES, text.settingsEffects, this.settings.getEffect(guildId), text)
       )
-      .addTextDisplayComponents(describe(`**${text.settingsRepeat}**`))
       .addActionRowComponents(
-        menu(id("repeat"), REPEAT_MODES, text.settingsRepeatModes, this.music.getQueue(guildId).repeatMode)
+        menu(id("repeat"), text.settingsRepeat, REPEAT_MODES, text.settingsRepeatModes, repeatMode, text)
       )
-      .addTextDisplayComponents(describe(`**${text.settingsEffect}**`))
-      .addActionRowComponents(menu(id("effect"), EFFECT_NAMES, text.settingsEffects, this.settings.getEffect(guildId)))
-      .addTextDisplayComponents(describe(`**${text.settingsSleep}**`))
       .addActionRowComponents(
-        menu(id("sleep"), SLEEP_CHOICES, text.settingsSleepChoices, this.music.getSleepTimer(guildId)?.choice ?? "off")
+        menu(id("sleep"), text.settingsSleep, SLEEP_CHOICES, text.settingsSleepChoices, sleep, text)
       )
       .addSectionComponents(
         toggle(id("autoplay"), text.settingsAutoplay, text.settingsAutoplayHint, this.settings.hasAutoplay(guildId), text)
@@ -211,13 +208,19 @@ function toggle(customId: string, title: string, hint: string, isOn: boolean, te
   return section(title, hint, makeButton(customId, { label: isOn ? text.on : text.off, style }));
 }
 
+/** The chosen entry also names the setting, so the closed menu needs no heading. */
 function menu<T extends string>(
   customId: string,
+  name: string,
   values: readonly T[],
   labels: Record<T, string>,
-  selected: T
+  selected: T,
+  text: Messages
 ): ActionRowBuilder<StringSelectMenuBuilder> {
-  const options = values.map((value) => ({ label: labels[value], value, default: value === selected }));
+  const options = values.map((value) => {
+    const isSelected = value === selected;
+    return { label: isSelected ? text.settingsChoice(name, labels[value]) : labels[value], value, default: isSelected };
+  });
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder().setCustomId(customId).addOptions(options)
   );

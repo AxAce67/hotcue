@@ -1,3 +1,4 @@
+import { PermissionFlagsBits } from "discord.js";
 import type {
   ButtonInteraction,
   ChatInputCommandInteraction,
@@ -21,6 +22,8 @@ export interface CommandContext {
   voiceChannelId: string | null;
   /** The people in the same voice channel, without bots. */
   listenerIds: string[];
+  /** Whether this person manages the server. */
+  canManage: boolean;
   /** A notice removes itself after a few seconds. */
   respond(card: ContainerBuilder, options?: { notice?: boolean }): Promise<Message | null>;
 }
@@ -44,6 +47,7 @@ export function createInteractionContext(
     channel: interaction.channel,
     voiceChannelId: interaction.member.voice.channelId,
     listenerIds: getListenerIds(interaction.member.voice.channel),
+    canManage: interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild),
     respond: (card, { notice = false } = {}) => (notice ? notifyPrivately : replyPrivately)(interaction, card)
   };
 }
@@ -62,6 +66,7 @@ export function createPrefixContext(message: Message<true>): CommandContext {
     channel: message.channel,
     voiceChannelId: message.member?.voice.channelId ?? null,
     listenerIds: getListenerIds(message.member?.voice.channel),
+    canManage: message.member?.permissions.has(PermissionFlagsBits.ManageGuild) ?? false,
     respond: async (card, { notice = false } = {}) => {
       const sent = await message.channel.send(toMessage(card));
       if (notice) {

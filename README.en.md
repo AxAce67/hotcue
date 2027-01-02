@@ -18,7 +18,7 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 - Stopped by mistake? Undo brings the queue back within 10 minutes, where it left off
 - Sound effects: more bass, nightcore, slow
 - A sleep timer: 15 minutes to 2 hours, or after the current track
-- Vote to skip (off at first; more than half of the listeners have to agree)
+- Vote to skip (off at first; more than half of the listeners have to agree, and only people who manage the server can stop the music)
 - Links with a time, such as `?t=90`, start there
 - Autoplay: similar tracks follow when the queue runs out (off at first)
 - A history of what the server played lately (100 tracks, up to 30 days, without who asked for them)
@@ -28,7 +28,7 @@ The name comes from the hot cues on DJ gear, which jump to a point in a track, a
 - Tells the owner of the bot in a direct message when something stays broken
 - Japanese or English, per server
 - The queue survives a restart (up to 500 tracks per server)
-- Leaves after 3 minutes when nobody is there, or 10 minutes after the music ends
+- Leaves after 3 minutes when nobody is there, 10 minutes after the music ends, or after 30 minutes on pause
 
 ## Commands
 

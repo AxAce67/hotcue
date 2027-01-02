@@ -91,6 +91,10 @@ const errorMessages = {
     ja: "元に戻せるキューがありません\n戻せるのは、止めてから10分以内です",
     en: "There is no queue to bring back\nThis works for 10 minutes after stopping"
   },
+  VOTE_REQUIRED: {
+    ja: "このサーバーでは、曲を終わらせるのに投票が必要です\n⏭️ を押すと、スキップに賛成できます",
+    en: "This server votes before a track ends\nPress ⏭️ to vote for skipping it"
+  },
   MANAGE_GUILD_REQUIRED: {
     ja: "この設定を変えられるのは、「サーバー管理」の権限がある人だけです",
     en: "Only people with the Manage Server permission can change this"
