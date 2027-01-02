@@ -54,6 +54,7 @@ interface MusicServiceEvents {
   trackFinished: [guildId: string];
   disconnected: [guildId: string];
   paused: [guildId: string];
+  trackDropped: [guildId: string];
   fellAsleep: [guildId: string];
   undoExpired: [guildId: string];
 }
@@ -62,6 +63,8 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
   private readonly lock = new KeyedLock();
   private readonly playlistLoads = new PlaylistLoads();
   private readonly attempts = new PlaybackAttempts();
+  /** The playback that the player let go of while nobody listened. */
+  private readonly dropped = new Map<string, number>();
   private readonly played = new PlayedTracks();
   private readonly skipVotes = new SkipVotes();
   private readonly removed = new RemovedQueues((guildId) => this.emit("undoExpired", guildId));
@@ -83,6 +86,10 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
     this.autoplay = new Autoplay(tracks, logger);
     player.on("trackEnd", (guildId, positionMs) => this.onTrackEnd(guildId, positionMs));
     player.on("trackFailed", (guildId, positionMs) => this.onTrackFailed(guildId, positionMs));
+    player.on("trackDropped", (guildId) => {
+      this.dropped.set(guildId, this.attempts.current(guildId));
+      this.emit("trackDropped", guildId);
+    });
     player.on("voiceDisconnected", (guildId, positionMs) => this.onVoiceDisconnected(guildId, positionMs));
     player.on("voiceMoved", (guildId, voiceChannelId) => {
       this.runInBackground(guildId, "follow the voice channel", async () => {
@@ -362,6 +369,30 @@ export class MusicService extends EventEmitter<MusicServiceEvents> {
         this.emit("paused", guildId);
       }
       return state;
+    });
+  }
+
+  /** Goes on with a track that the player let go of, now that somebody listens again. */
+  playDropped(guildId: string): void {
+    if (!this.dropped.has(guildId)) {
+      return;
+    }
+    this.runInBackground(guildId, "go on for a returning listener", async () => {
+      const playbackId = this.dropped.get(guildId);
+      this.dropped.delete(guildId);
+      const state = this.getQueue(guildId);
+      const track = state.currentTrack;
+      if (!track || playbackId !== this.attempts.current(guildId) || !this.player.hasConnection(guildId)) {
+        return;
+      }
+      const position = this.player.getPosition(guildId);
+      const wasPaused = state.isPaused;
+      if (!(await this.playOn(state, track, position))) {
+        this.onTrackFailed(guildId, position);
+      } else if (wasPaused) {
+        await this.player.setPaused(guildId, true);
+        this.queues.save({ ...state, isPaused: true });
+      }
     });
   }
 

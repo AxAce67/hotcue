@@ -24,6 +24,8 @@ export interface AudioPlayerEvents {
   /** The track played to its end. Not sent when the bot stopped or replaced it. */
   trackEnd: [guildId: string, positionMs: number];
   trackFailed: [guildId: string, positionMs: number];
+  /** Nobody was there to hear the track for about a minute, so the player let go of it. */
+  trackDropped: [guildId: string];
   voiceDisconnected: [guildId: string, positionMs: number];
   voiceMoved: [guildId: string, voiceChannelId: string];
 }

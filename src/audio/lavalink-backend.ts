@@ -215,8 +215,13 @@ export class LavalinkBackend extends EventEmitter<AudioPlayerEvents> implements 
     player.on("update", ({ state }) => clock.onReport(state.position));
     player.on("end", ({ reason }) => {
       const position = clock.now();
-      clock.stop();
       this.logger.debug({ guildId, reason, position }, "Track ended");
+      if (reason === "cleanup") {
+        clock.setPaused(true);
+        this.emit("trackDropped", guildId);
+        return;
+      }
+      clock.stop();
       if (reason === "finished") {
         this.emit("trackEnd", guildId, position);
       } else if (reason === "loadFailed") {

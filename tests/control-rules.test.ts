@@ -5,7 +5,7 @@ import { CommandHandler } from "../src/commands/command-handler.js";
 import type { CommandContext } from "../src/commands/context.js";
 import { registerIdleDisconnect } from "../src/events/idle-disconnect.js";
 import type { ControlPanelService } from "../src/ui/control-panel-service.js";
-import { createHarness, silent } from "./helpers.js";
+import { createHarness, settle, silent } from "./helpers.js";
 
 afterEach(() => void vi.useRealTimers());
 
@@ -112,5 +112,59 @@ describe("music that stays paused", () => {
     await service.togglePause("guild-1");
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(player.connected).toBe(true);
+  });
+});
+
+describe("music that nobody hears", () => {
+  const people = (...bots: boolean[]) => new Map(bots.map((bot, index) => [String(index), { user: { bot } }]));
+
+  async function createDropped({ paused = false } = {}) {
+    const harness = createHarness();
+    const channel = { members: people(true) };
+    const guild = { id: "guild-1", members: { me: { voice: { channel } } } };
+    const client = Object.assign(new EventEmitter(), { guilds: { cache: new Map([["guild-1", guild]]) } });
+    registerIdleDisconnect(
+      client as unknown as Client,
+      harness.service,
+      noPanel() as unknown as ControlPanelService,
+      harness.settings,
+      silent
+    );
+    await harness.add("a");
+    if (paused) {
+      await harness.service.togglePause("guild-1");
+    }
+    harness.player.position = 50_000;
+    harness.player.emit("trackDropped", "guild-1");
+    await settle();
+    const comeBack = async () => {
+      channel.members = people(true, false);
+      client.emit("voiceStateUpdate", { channelId: null }, { channelId: "voice-1", guild });
+      await settle();
+    };
+    return { ...harness, comeBack };
+  }
+
+  it("goes on at the same position when somebody comes back", async () => {
+    const { comeBack, player } = await createDropped();
+    expect(player.startedAt).toEqual([0]);
+    await comeBack();
+    expect(player.startedAt).toEqual([0, 50_000]);
+    await comeBack();
+    expect(player.startedAt).toHaveLength(2);
+  });
+
+  it("stays paused when it was paused", async () => {
+    const { comeBack, service } = await createDropped({ paused: true });
+    await comeBack();
+    expect(service.getQueue("guild-1").isPaused).toBe(true);
+  });
+
+  it("keeps the position when the bot leaves", async () => {
+    const { comeBack, player, service } = await createDropped();
+    await service.disconnectKeepingQueue("guild-1");
+    expect(service.getQueue("guild-1").upcomingTracks[0]?.startAtMs).toBe(50_000);
+    await comeBack();
+    expect(player.startedAt).toHaveLength(1);
   });
 });

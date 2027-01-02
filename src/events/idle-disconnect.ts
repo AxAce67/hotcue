@@ -58,6 +58,12 @@ export function registerIdleDisconnect(
     });
   });
 
+  music.on("trackDropped", (guildId) => {
+    if (!isAlone(guildId)) {
+      music.playDropped(guildId);
+    }
+  });
+
   client.on("voiceStateUpdate", (before, after) => {
     if (before.channelId === after.channelId) {
       return;
@@ -67,6 +73,7 @@ export function registerIdleDisconnect(
     if (!isAlone(guildId)) {
       clearTimeout(idleTimers.get(guildId));
       idleTimers.delete(guildId);
+      music.playDropped(guildId);
     } else if (!idleTimers.has(guildId)) {
       schedule(idleTimers, guildId, IDLE_TIMEOUT_MS, async () => {
         if (isAlone(guildId)) {
